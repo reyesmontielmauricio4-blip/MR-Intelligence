@@ -1,9 +1,10 @@
-// MR Intelligence para celular: cámara, dibujo y controles. La IA corre en ia.js.
+// MR Intelligence para celular: cámara, dibujo y controles. La IA corre en ia.js y la marca de cada objeto está en reticula.js.
+import { reticula, nivelPara, atras } from "./reticula.js";
 const $ = s => document.querySelector(s), V = $("#video"), hud = $("#hud"), g = hud.getContext("2d"), iris = $("#iris canvas"), gi = iris.getContext("2d");
 const NOMBRE = { 0: "Persona", 1: "Bicicleta", 2: "Coche", 3: "Moto", 4: "Avión", 5: "Autobús", 6: "Tren", 7: "Camión", 8: "Barco", 14: "Ave", 15: "Gato", 16: "Perro", 17: "Caballo", 18: "Oveja", 19: "Vaca", 20: "Elefante", 21: "Oso", 22: "Cebra", 23: "Jirafa" };
-const fam = c => c === 0 ? "per" : c < 14 ? "veh" : "ani", COLOR = { per: "#4db2ff", ani: "#4db2ff", veh: "#ffc53d" };
+const fam = c => c === 0 ? "per" : c < 14 ? "veh" : "ani", COLOR = { per: "#5cc4ff", ani: "#5cc4ff", veh: "#ffc53d" };
 const guarda = (k, v) => { try { localStorage.setItem("mr." + k, JSON.stringify(v)); } catch { } }, lee = (k, d) => { try { return JSON.parse(localStorage.getItem("mr." + k)) ?? d; } catch { return d; } };
-const A = Object.assign({ modelo: "rapido", per: true, veh: true, ani: true, aviso: false, num: false, lejos: false }, lee("ajustes", {}));
+const A = Object.assign({ modelo: "rapido", per: true, veh: true, ani: true, aviso: false, num: true, lejos: false }, lee("ajustes", {}));
 const url = new URLSearchParams(location.search);
 let registro = lee("registro", []), pistas = new Map(), ocupada = false, lista = false, cara = "environment", flujo = null, nCuadro = 0, enviados = new Map(), fijo = null, fps = 0, tPrev = 0, grab = null, sonido = null, dtMed = 60, enArchivo = false;
 
@@ -35,7 +36,8 @@ function recibir(m) {
     let p = pistas.get(id); const x = (x1 + x2) / 2, y = (y1 + y2) / 2, w = x2 - x1, h = y2 - y1;
     if (!p) pistas.set(id, p = { id, c, F, x, y, w, h, n: 0, s: 0, ini: Date.now(), dibuja: null, visto: false });
     const e = Math.hypot(x - p.x, y - p.y) / Math.max(8, h), k = Math.min(1, 0.55 + 2 * e), kt = Math.min(0.8, 0.3 + e);                    // centro pegado, tamaño tranquilo
-    p.x += k * (x - p.x); p.y += k * (y - p.y); p.w += kt * (w - p.w); p.h += kt * (h - p.h); p.vx = vx; p.vy = vy; p.t = t; p.s = Math.max(p.s * 0.97, s); p.n++; p.fin = Date.now(); p.c = c; p.oculta = false;
+    p.x += k * (x - p.x); p.y += k * (y - p.y); p.w += kt * (w - p.w); p.h += kt * (h - p.h); p.vx = vx; p.vy = vy; const z = 1000 / dtMed; p.rx = .85 * (p.rx || 0) + .15 * vx * z; p.ry = .85 * (p.ry || 0) + .15 * vy * z; p.t = t;      // rx, ry: rumbo en píxeles por segundo
+    p.s = Math.max(p.s * 0.97, s); p.n++; p.fin = Date.now(); p.c = c; p.oculta = false;
     if (!p.visto && p.n >= (p.s > 0.6 ? 2 : 4) && p.s > (F === "per" ? 0.45 : 0.4)) { p.visto = true; llega(p); }
   }
   for (const [id, p] of pistas) if (!vistas.has(id)) { p.oculta = ahora - p.t > 350; if (ahora - p.t > (p.visto ? 6000 : 1500)) { if (p.visto) sale(p); pistas.delete(id); if (fijo === id) fijo = null; } }      // tapado un momento: conserva su número
@@ -76,15 +78,17 @@ let turno = 0; function seguirVideo() { if (!V.requestVideoFrameCallback) return
 
 // ---------- dibujo ----------
 function vista(W, H, w, h) { const e = Math.max(W / w, H / h); return [e, (W - w * e) / 2, (H - h * e) / 2]; }
+let nivel = null;
 function cajas(c, e, dx, dy, W, k, espejo) {
-  const ahora = performance.now(); c.lineJoin = "round"; c.font = `600 ${13 * k}px Saira, system-ui, sans-serif`;
+  const ahora = performance.now(), L = [];
   for (const p of pistas.values()) if (p.visto && !p.oculta) {
     const a = Math.min(2.5, Math.max(0, (ahora - p.t) / dtMed)), x = p.x + (p.vx || 0) * a, y = p.y + (p.vy || 0) * a, m = p.dibuja && ahora - p.dibuja.t < 200 ? p.dibuja : { x, y, w: p.w, h: p.h }, q = 0.5;
-    m.x += q * (x - m.x); m.y += q * (y - m.y); m.w += q * (p.w - m.w); m.h += q * (p.h - m.h); m.t = ahora; p.dibuja = m;
-    let X = (m.x - m.w / 2) * e + dx, Y = (m.y - m.h / 2) * e + dy, w = m.w * e, h = m.h * e; if (espejo) X = W - X - w;
-    const es = fijo === p.id; c.lineWidth = (es ? 4 : 2) * k; c.strokeStyle = "#0008"; c.strokeRect(X, Y, w, h); c.lineWidth = (es ? 3 : 1.6) * k; c.strokeStyle = es ? "#e8343c" : COLOR[p.F]; c.strokeRect(X, Y, w, h);
-    if (A.num || es) { const t = `${NOMBRE[p.c] || ""} ${p.id}`, b = c.measureText(t).width; c.fillStyle = "#1b2025d9"; c.fillRect(X, Y - 20 * k, b + 10 * k, 18 * k); c.fillStyle = "#edf1f4"; c.fillText(t, X + 5 * k, Y - 6 * k); }
+    m.x += q * (x - m.x); m.y += q * (y - m.y); m.w += q * (p.w - m.w); m.h += q * (p.h - m.h); m.t = ahora; p.dibuja = m; p.nace ??= ahora;
+    let X = (m.x - m.w / 2) * e + dx; const Y = (m.y - m.h / 2) * e + dy, w = m.w * e, h = m.h * e; if (espejo) X = W - X - w;
+    L.push({ p, x1: X, y1: Y, x2: X + w, y2: Y + h });
   }
+  L.sort((a, b) => a.y2 - b.y2); nivel = nivelPara(L.length, nivel); const T = atras(L);
+  L.forEach(({ p, x1, y1, x2, y2 }, i) => reticula(c, x1, y1, x2 - x1, y2 - y1, k, { color: COLOR[p.F], num: A.num || fijo === p.id ? p.id : null, conf: p.s, dx: espejo ? -p.rx : p.rx, dy: p.ry, mueve: Math.hypot(p.rx || 0, p.ry || 0) > .22 * Math.min(p.w, p.h), fijo: fijo === p.id, edad: ahora - p.nace, nivel, atras: T[i] }));
 }
 function dibujarIris() {
   const n = 264, c = n / 2; gi.clearRect(0, 0, n, n); gi.lineWidth = 5; gi.strokeStyle = "#a9b4be"; gi.beginPath(); gi.arc(c, c, 92, 0, 7); gi.stroke();

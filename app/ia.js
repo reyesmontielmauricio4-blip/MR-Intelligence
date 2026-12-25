@@ -16,7 +16,7 @@ async function nucleo() {
 
 async function abrir(modelo, forzar) {
   const mia = ++versionModelo; const gpu = forzar !== "cpu" && !!(self.navigator.gpu && await navigator.gpu.requestAdapter().catch(() => null));
-  if (sesion) { const s = sesion; sesion = null; await s.release().catch(() => { }); }
+  if (sesion) { const s = sesion; sesion = null; while (ocupada) await new Promise(r => setTimeout(r, 8)); await s.release().catch(() => { }); }      // primero termina el cuadro que va a medias
   for (const via of gpu ? ["webgpu", "wasm"] : ["wasm"]) {
     try {
       ort = await import(via === "webgpu" ? "./ort/ort.webgpu.min.mjs" : "./ort/ort.wasm.min.mjs");
