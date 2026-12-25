@@ -1,0 +1,5 @@
+MR Intelligence para celular: AGPL-3.0. Código fuente: https://github.com/reyesmontielmauricio4-blip/MR-Intelligence
+Incluye:
+- Modelos YOLO26n y YOLO26s de Ultralytics (AGPL-3.0), convertidos a ONNX. https://github.com/ultralytics/ultralytics
+- ONNX Runtime Web de Microsoft (MIT). https://github.com/microsoft/onnxruntime
+- Tipografía Saira de Omnibus-Type (SIL Open Font License 1.1). https://github.com/Omnibus-Type/Saira

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MR Intelligence</title>
+<meta name="description" content="Detecta y sigue personas, vehículos y animales con la cámara de tu celular. Todo se procesa en el teléfono.">
+<meta name="theme-color" content="#1b2025">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MR">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="img/icono-180.png">
+<link rel="icon" href="img/icono-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="mr.css">
+</head>
+<body>
+<main id="visor">
+  <video id="video" playsinline muted></video>
+  <canvas id="hud" aria-hidden="true"></canvas>
+</main>
+
+<header id="arriba" hidden>
+  <p id="cuenta" role="status">Buscando…</p>
+  <button id="b-ajustes" class="redondo" aria-label="Ajustes"><svg viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="8.5" cy="17" r="2.3"/></svg></button>
+</header>
+
+<nav id="abajo" hidden aria-label="Controles">
+  <button id="b-video" class="lado"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg><span>Video</span></button>
+  <button id="b-lejos" class="lado" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M10.5 8v5M8 10.5h5"/></svg><span>Lejos</span></button>
+  <button id="iris" aria-label="Grabar"><canvas width="264" height="264"></canvas></button>
+  <button id="b-voltear" class="lado"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 9M20 4v5h-5M20 12a8 8 0 0 1-13.7 5.6L4 15M4 20v-5h5"/></svg><span>Voltear</span></button>
+  <button id="b-registro" class="lado"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Registro</span></button>
+</nav>
+
+<section id="inicio">
+  <img src="img/ojo.webp" alt="MR Intelligence" width="630" height="360">
+  <h1>Apunta la cámara. MR marca y sigue lo que se mueve.</h1>
+  <p>Personas, vehículos y animales. Todo se procesa en tu teléfono: ninguna imagen sale de él.</p>
+  <button id="b-encender" class="principal">Encender la cámara</button>
+  <button id="b-abrir" class="texto">Analizar un video</button>
+  <p id="estado" role="status">Preparando la IA…</p>
+  <p id="instalar" hidden></p>
+</section>
+
+<dialog id="ajustes" aria-labelledby="t-aj">
+  <h2 id="t-aj">Ajustes</h2>
+  <fieldset><legend>Modelo</legend>
+    <label class="fila"><input type="radio" name="modelo" value="rapido"><span>Rápido<small>Más cuadros por segundo</small></span></label>
+    <label class="fila"><input type="radio" name="modelo" value="preciso"><span>Preciso<small>Encuentra más, gasta más batería</small></span></label></fieldset>
+  <fieldset><legend>Qué marcar</legend>
+    <label class="fila"><input type="checkbox" data-a="per"><span>Personas</span></label>
+    <label class="fila"><input type="checkbox" data-a="veh"><span>Vehículos</span></label>
+    <label class="fila"><input type="checkbox" data-a="ani"><span>Animales</span></label></fieldset>
+  <fieldset><legend>Extras</legend>
+    <label class="fila"><input type="checkbox" data-a="aviso"><span>Avisar cuando llegue una persona<small>Con sonido y vibración</small></span></label>
+    <label class="fila"><input type="checkbox" data-a="num"><span>Mostrar el número de cada objeto</span></label></fieldset>
+  <p id="equipo"></p>
+  <button class="principal" data-cerrar>Listo</button>
+</dialog>
+
+<dialog id="registro" aria-labelledby="t-re">
+  <h2 id="t-re">Registro</h2>
+  <p id="resumen"></p>
+  <ol id="lista"></ol>
+  <div class="par"><button class="texto" id="b-borrar">Borrar registro</button><button class="texto" id="b-compartir">Compartir</button></div>
+  <button class="principal" data-cerrar>Listo</button>
+</dialog>
+<p id="nota" role="alert" hidden></p>
+<input id="archivo" type="file" accept="video/*" hidden>
+<script type="module" src="mr.js"></script>
+</body>
+</html>

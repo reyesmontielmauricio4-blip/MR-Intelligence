@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MR Intelligence</title>
+<meta name="description" content="Reconoce y sigue personas, vehículos y animales con la cámara de tu iPhone, tu Android o tu PC. Todo se procesa en tu equipo.">
+<meta name="theme-color" content="#1b2025">
+<link rel="icon" href="app/img/icono-192.png">
+<link rel="apple-touch-icon" href="app/img/icono-180.png">
+<meta property="og:title" content="MR Intelligence">
+<meta property="og:description" content="Reconoce y sigue personas, vehículos y animales. Todo se procesa en tu equipo.">
+<meta property="og:image" content="img/portada.webp">
+<style>
+@font-face { font-family: Saira; src: url(app/saira.woff2) format("woff2"); font-weight: 100 900; font-display: swap }
+:root { --grafito: #1b2025; --placa: #272e35; --acero: #a9b4be; --claro: #edf1f4; --iris: #e8343c; --persona: #4db2ff; --vehiculo: #ffc53d; --m: max(20px, calc(50vw - 560px)); color-scheme: dark }
+* { box-sizing: border-box; margin: 0 }
+html { scroll-behavior: smooth }
+body { background: var(--grafito); color: var(--claro); font: 400 1.06rem/1.55 Saira, system-ui, sans-serif; -webkit-font-smoothing: antialiased }
+a { color: inherit; text-underline-offset: 4px; text-decoration-color: #a9b4be80 }
+a:hover { text-decoration-color: currentColor }
+:focus-visible { outline: 2px solid var(--claro); outline-offset: 3px }
+header { position: absolute; inset: 0 0 auto; z-index: 2; display: flex; justify-content: space-between; align-items: center; padding: 18px var(--m) }
+header img { width: 104px; height: auto; display: block }
+header a { text-shadow: 0 1px 4px #000c; font-weight: 500 }
+.portada { position: relative; min-height: min(92vh, 860px); display: grid; align-items: end; overflow: hidden }
+.escena { position: absolute; inset: 0; background: url(img/portada.webp) center / cover }
+.escena svg { position: absolute; inset: 0; width: 100%; height: 100% }
+.escena rect { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke }
+.portada::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, #1b202599 0, #1b202500 24%, #1b202500 40%, #1b2025e0 76%, var(--grafito)) }
+.dicho { position: relative; z-index: 1; padding: 40px var(--m) 34px; display: grid; grid-template-columns: 1fr auto; gap: 30px; align-items: end }
+h1 { font-size: clamp(2rem, 5.2vw, 3.7rem); line-height: 1.06; font-weight: 600; letter-spacing: -.018em; max-width: 17ch; text-wrap: balance }
+.dicho p { margin-top: 14px; max-width: 52ch; color: #d3dae0 }
+.iris { width: clamp(96px, 13vw, 150px); aspect-ratio: 1; position: relative; display: grid; place-items: center; align-content: center; font-weight: 600; font-size: clamp(1.7rem, 3.4vw, 2.6rem); line-height: 1; font-variant-numeric: tabular-nums }
+.iris small { font-size: .78rem; font-weight: 500; color: #d3dae0; margin-top: 4px }
+.iris svg { position: absolute; inset: 0; width: 100%; height: 100% }
+.acciones { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: center; margin-top: 24px }
+.boton { display: inline-block; padding: 14px 26px; border-radius: 30px; background: var(--claro); color: var(--grafito); font-weight: 600; text-decoration: none }
+.boton:hover { background: #fff }
+main > section { padding: 64px var(--m) 0 }
+h2 { font-size: clamp(1.5rem, 3vw, 2.1rem); font-weight: 600; letter-spacing: -.01em; line-height: 1.15; margin-bottom: 22px }
+.equipos { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); border-top: 1px solid #a9b4be40 }
+.equipos article { padding: 24px 28px 28px 0 }
+.equipos article + article { border-left: 1px solid #a9b4be40; padding-left: 28px }
+.equipos h3 { font-size: 1.25rem; font-weight: 600 }
+.equipos ol { padding-left: 1.2em; margin: 10px 0 20px; color: #cbd3da }
+.equipos li { margin: 5px 0; padding-left: 4px }
+.equipos li::marker { color: var(--acero) }
+.equipos + .chico { margin-top: 18px }
+.chico { color: var(--acero); font-size: .94rem; max-width: 72ch }
+.que { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 26px 48px }
+.que h3 { font-size: 1.1rem; font-weight: 600; margin-bottom: 4px }
+.que p { color: #cbd3da }
+.tabla { overflow-x: auto }
+table { border-collapse: collapse; width: 100%; min-width: 520px; font-variant-numeric: tabular-nums }
+th, td { text-align: left; padding: 11px 16px 11px 0; border-bottom: 1px solid #a9b4be2e }
+th { color: var(--acero); font-weight: 500 }
+td:last-child { font-weight: 600 }
+footer { padding: 70px var(--m) 50px; color: var(--acero); font-size: .96rem }
+footer p { max-width: 76ch }
+@media (max-width: 700px) { .dicho { grid-template-columns: 1fr; gap: 18px; padding-bottom: 22px } .iris { position: absolute; right: 20px; top: -96px } .equipos article + article { border-left: 0; border-top: 1px solid #a9b4be40; padding-left: 0 } main > section { padding-top: 48px } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } }
+</style>
+</head>
+<body>
+<header><a href="#" aria-label="MR Intelligence"><img src="app/img/ojo.webp" alt="" width="630" height="360"></a><a href="https://github.com/reyesmontielmauricio4-blip/MR-Intelligence">Código en GitHub</a></header>
+<div class="portada">
+  <div class="escena" role="img" aria-label="Cruce visto desde un dron con cada persona y vehículo marcado"><svg viewBox="0 0 100 100" preserveAspectRatio="none"></svg></div>
+  <div class="dicho">
+    <div><h1>Tu cámara reconoce y sigue lo que se mueve</h1>
+      <p>Personas, vehículos y animales, desde tu iPhone, tu Android o tu PC. Las imágenes se procesan en tu equipo y nunca salen de él.</p>
+      <div class="acciones"><a class="boton" id="abrir" href="app/">Abrir en el navegador</a><a href="#descargar">Ver todas las descargas</a></div></div>
+    <div class="iris" aria-hidden="true"><svg viewBox="0 0 150 150"></svg><span>0</span><small>a la vista</small></div>
+  </div>
+</div>
+<main>
+  <section id="descargar"><h2>Instálala en tu equipo</h2>
+    <div class="equipos">
+      <article id="iphone"><h3>iPhone y iPad</h3><ol><li>Abre esta página en Safari.</li><li>Toca «Abrir la app».</li><li>Toca Compartir y luego Agregar a inicio.</li></ol><a class="boton" href="app/">Abrir la app</a></article>
+      <article id="android"><h3>Android</h3><ol><li>Descarga el archivo APK.</li><li>Ábrelo y permite instalar desde tu navegador.</li><li>También puedes usarla sin instalar: ábrela en Chrome.</li></ol><a class="boton" href="descargas/MR-Intelligence.apk" download>Descargar APK</a></article>
+      <article id="pc"><h3>Windows</h3><ol><li>Descarga el ZIP y descomprímelo.</li><li>Ejecuta instalar.cmd.</li><li>Abre iniciar.cmd.</li></ol><a class="boton" href="https://github.com/reyesmontielmauricio4-blip/MR-Intelligence/archive/refs/heads/main.zip">Descargar ZIP</a></article>
+    </div>
+    <p class="chico">En iPhone se instala desde Safari porque la App Store pide una cuenta de desarrollador de paga. Funciona igual que una app: tiene su ícono, abre a pantalla completa y sirve sin internet. Necesita iOS 16.4 o más reciente; en Android, la versión 10 o más reciente.</p>
+  </section>
+  <section><h2>Qué hace</h2>
+    <div class="que">
+      <div><h3>Marca y cuenta en vivo</h3><p>Azul para personas y animales, amarillo para vehículos. Cada uno conserva su número aunque lo tapen un momento.</p></div>
+      <div><h3>Ve de lejos</h3><p>El modo Lejos revisa la imagen por partes para encontrar objetos pequeños, como los que se ven desde un dron.</p></div>
+      <div><h3>Avisa y guarda</h3><p>Puede sonar cuando llega una persona, grabar video con las marcas y llevar un registro que tú compartes.</p></div>
+      <div><h3>En la PC, contesta preguntas</h3><p>Trae una IA de lenguaje pequeña. Pregúntale qué ve la cámara o qué pasó en el día, sin conexión.</p></div>
+    </div>
+  </section>
+  <!--RESULTADOS-->
+</main>
+<footer><p>MR Intelligence es software libre con licencia AGPL-3.0. Úsala en lugares donde tengas derecho a grabar y avisa a las personas cuando corresponda. La app del celular no reconoce quién es alguien: solo que es una persona.</p><p style="margin-top:12px">La escena de la portada es una de las ciudades 3D hechas para entrenar el modelo; las marcas son detecciones reales. Tipografía Saira, de Omnibus-Type (licencia OFL).</p></footer>
+<script>
+const quieto = matchMedia("(prefers-reduced-motion: reduce)").matches, E = document.querySelector(".escena"), S = E.firstElementChild, I = document.querySelector(".iris"), num = I.querySelector("span"), N = 28, ns = "http://www.w3.org/2000/svg";
+const p = [...Array(N)].map((_, i) => { const c = document.createElementNS(ns, "circle"), a = -Math.PI / 2 + i * 2 * Math.PI / N; c.setAttribute("cx", 75 + 68 * Math.cos(a)); c.setAttribute("cy", 75 + 68 * Math.sin(a)); c.setAttribute("r", 2); c.setAttribute("fill", "#a9b4be80"); I.firstElementChild.append(c); return c; });
+fetch("img/portada.json").then(r => r.json()).then(b => {
+  // la foto se recorta como background "cover": las cajas siguen el mismo recorte
+  const acomodar = () => { const W = E.clientWidth, H = E.clientHeight, e = Math.max(W / 1600, H / 900), w = 1600 * e, h = 900 * e, x = (W - w) / 2, y = (H - h) / 2; S.setAttribute("viewBox", `${-x / w * 100} ${-y / h * 100} ${W / w * 100} ${H / h * 100}`); };
+  addEventListener("resize", acomodar); acomodar(); b.sort((a, c) => a[0] - c[0]);
+  b.forEach(([x, y, w, h, per], i) => setTimeout(() => { const r = document.createElementNS(ns, "rect"); for (const [k, v] of Object.entries({ x, y, width: w, height: h })) r.setAttribute(k, v); r.setAttribute("stroke", per ? "#4db2ff" : "#ffc53d"); S.append(r); num.textContent = i + 1; if (p[i]) { p[i].setAttribute("fill", per ? "#4db2ff" : "#ffc53d"); p[i].setAttribute("r", 4.4); } }, quieto ? 0 : 500 + i * 70));
+});
+const u = navigator.userAgent, a = document.querySelector("#abrir"); if (/iPhone|iPad/.test(u)) a.textContent = "Abrir en este iPhone"; else if (/Android/.test(u)) a.textContent = "Abrir en este teléfono";
+</script>
+</body>
+</html>
