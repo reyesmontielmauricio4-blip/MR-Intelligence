@@ -1,5 +1,2 @@
 # Solo con tarjeta NVIDIA: modelos .engine (TensorRT), los más rápidos
 tensorrt-cu12==11.5.0.63
-onnx==1.20.1
-onnxslim==0.1.101
-onnxruntime-gpu==1.22.0

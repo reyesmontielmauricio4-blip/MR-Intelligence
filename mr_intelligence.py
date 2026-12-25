@@ -9,10 +9,10 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import QEasingCurve, QParallelAnimationGroup, QPoint, QPropertyAnimation, QSequentialAnimationGroup, Qt, QTimer
+from PySide6.QtCore import QEasingCurve, QParallelAnimationGroup, QPoint, QPropertyAnimation, QSequentialAnimationGroup, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QIcon, QKeySequence, QPixmap
 from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
-                               QListWidget, QMainWindow, QPushButton, QStackedWidget, QTableWidget, QVBoxLayout, QWidget)
+                               QLineEdit, QListWidget, QMainWindow, QPushButton, QStackedWidget, QTableWidget, QTextEdit, QVBoxLayout, QWidget)
 
 import mr_desktop as v1
 
@@ -65,6 +65,9 @@ QHeaderView::section {{ background: transparent; color: {T2}; border: none; bord
 QTableWidget::item {{ padding: 3px; border-bottom: 1px solid {G2}; font-family: Consolas; }}
 QComboBox {{ background: {G2}; border: 1px solid {G4}; border-radius: 3px; padding: 7px 10px; color: {T1}; }}
 QComboBox QAbstractItemView {{ background: {G2}; selection-background-color: {G4}; }}
+QLineEdit {{ background: {G2}; border: 1px solid {G4}; border-radius: 3px; padding: 8px 10px; color: {T0}; font-size: 13px; }}
+QLineEdit:focus {{ border-color: {T1}; }}
+QTextEdit#respuesta {{ background: {G2}; border: 1px solid {G3}; border-radius: 3px; padding: 6px; color: {T0}; font-size: 13px; }}
 QProgressBar {{ background: {G3}; border: none; border-radius: 1px; height: 6px; color: transparent; }}
 QProgressBar::chunk {{ background: {ROJO}; border-radius: 1px; }}
 QFrame#soltar {{ border: 1px dashed {G4}; border-radius: 3px; background: {G1}; }}
@@ -77,6 +80,8 @@ QScrollBar:vertical {{ background: transparent; width: 8px; }} QScrollBar::handl
 
 class CentroMando(v1.Ventana):
     """Misma lógica que la v1 (fuentes, seguimiento, grabar, multipantalla, analizador); interfaz nueva."""
+
+    respondio = Signal(str)
 
     def __init__(self):
         QMainWindow.__init__(self)
@@ -230,7 +235,22 @@ class CentroMando(v1.Ventana):
         self.tabla.setEditTriggers(QTableWidget.NoEditTriggers)
         self.tabla.cellClicked.connect(self.fijar_desde_tabla)
         dv.addWidget(self.tabla, 1)
-        dv.addWidget(QLabel("07  ATAJOS", objectName="seccion"))
+        dv.addWidget(QLabel("07  ASISTENTE", objectName="seccion"))
+        self.ia_texto = QTextEdit(objectName="respuesta", readOnly=True)
+        self.ia_texto.setPlaceholderText("Pregunta por lo que ve la cámara o por lo que pasó hoy. La IA corre en esta PC, sin internet.")
+        self.ia_texto.setFixedHeight(118)
+        dv.addWidget(self.ia_texto)
+        self.ia_pregunta = QLineEdit(placeholderText="¿Cuántas personas hay?", maxLength=400)
+        self.ia_pregunta.returnPressed.connect(lambda: self.preguntar_ia("pregunta"))
+        dv.addWidget(self.ia_pregunta)
+        ih = QHBoxLayout()
+        self.ia_botones = [self._boton("¿Qué ves?", lambda: self.preguntar_ia("ver")), self._boton("Resumen del día", lambda: self.preguntar_ia("dia"))]
+        for b in self.ia_botones:
+            ih.addWidget(b)
+        dv.addLayout(ih)
+        self.respondio.connect(self._mostrar_ia)
+        self._ia_ocupada = False
+        dv.addWidget(QLabel("08  ATAJOS", objectName="seccion"))
         at = QLabel("ESPACIO pausa · K lock · R grabar\nS captura · F pantalla completa")
         at.setStyleSheet(f"color:{T2};font:10px Consolas;line-height:150%")
         dv.addWidget(at)
@@ -366,6 +386,37 @@ class CentroMando(v1.Ventana):
                 self.estado.setText("LÍNEA DE CONTEO activa · vuelve a tocar el botón para quitarla")
             return
         super().clic_lienzo(x, y)
+
+    def preguntar_ia(self, que):
+        """La IA local contesta en otro hilo: el video no se detiene."""
+        texto = self.ia_pregunta.text().strip()
+        if self._ia_ocupada or (que == "pregunta" and not texto):
+            return
+        vivo = isinstance(self.trab, v1.Trabajador)
+        info, img = (self.ult_info if vivo else None), self.lienzo.cuadro_limpio() if vivo else None
+        if que == "ver" and img is None:
+            self.ia_texto.setPlainText("Abre una cámara o un video y vuelve a tocar «¿Qué ves?».")
+            return
+        self._ia_ocupada = True
+        for w in (*self.ia_botones, self.ia_pregunta):
+            w.setEnabled(False)
+        self.ia_texto.setPlainText("Pensando… la primera vez tarda unos segundos en abrir.")
+
+        def pensar():
+            try:
+                import ia_local as IA
+                r = IA.describir(img) if que == "ver" else IA.resumir_eventos() if que == "dia" else IA.preguntar(texto, info, img)
+            except Exception as e:
+                r = f"La IA local falló: {e}"
+            self.respondio.emit(r)
+        threading.Thread(target=pensar, daemon=True).start()
+
+    def _mostrar_ia(self, r):
+        self._ia_ocupada = False
+        for w in (*self.ia_botones, self.ia_pregunta):
+            w.setEnabled(True)
+        self.ia_texto.setPlainText(r)
+        self.ia_pregunta.clear()
 
     def _marcar_pestana(self, nombre):
         for n, b in self.pestanas.items():

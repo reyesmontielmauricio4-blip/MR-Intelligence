@@ -28,7 +28,10 @@ import numpy as np
 from ultralytics import YOLO
 
 import hud as H
+import detector_mr
 import modelos_mr
+import nucleo
+import reticula as RT
 import seguidor_rapido as SR  # ByteTrack con IoU ampliado + compensación de sacudidas
 
 from clases import (ALTURA_TIPICA, CLASES, COCO_A_NUESTRA, IMAGENET_POR_CLASE,
@@ -41,7 +44,8 @@ VERDE, CIAN, ROJO, AMBAR, BLANCO, GRIS = H.VERDE, H.CIAN, H.ROJO, H.AMBAR, H.BLA
 VLOCK = H.VERDE_LOCK     # el objetivo fijado va en un cuadro verde
 AMARILLO = NARANJA = AMBAR
 # seguidor: "bytetrack" (el nuestro, por defecto), "botsort", "botsort_reid" u "ocsort" (MR_SEGUIDOR para pruebas)
-SEGUIDOR = os.environ.get("MR_SEGUIDOR", "bytetrack")
+# v1.9: "mr" = el seguidor en C++ (nucleo/), 40 veces más rápido y con las mismas respuestas; si no está compilado, bytetrack en Python
+SEGUIDOR = os.environ.get("MR_SEGUIDOR") or ("mr" if nucleo.disponible() else "bytetrack")
 TRACKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trackers",
                        {"botsort": "botsort_mr.yaml", "botsort_reid": "botsort_mr_reid.yaml"}.get(SEGUIDOR, "bytetrack_lock.yaml"))
 TRACKER = os.environ.get("MR_TRACKER_YAML") or TRACKER
@@ -57,6 +61,7 @@ TIPO_VEHICULO = {436: ("familiar", 0.5), 468: ("sedán", 0.5), 511: ("convertibl
                  407: ("ambulancia", 0.75), 555: ("bomberos", 0.75), 569: ("camión de basura", 0.6),
                  654: ("autobús", 0.5), 675: ("mudanza", 0.6), 779: ("autobús escolar", 0.6), 867: ("tráiler", 0.5),
                  665: ("motoneta", 0.5), 670: ("moto", 0.5)}
+AJUSTES_SEG = {k: float(os.environ["MR_S_" + k.upper()]) for k in nucleo.PARAM if "MR_S_" + k.upper() in os.environ}      # para pruebas: MR_S_HM=1 ...
 VISUAL_MAX_SEG = 2.0     # cuánto puede seguir el lock solo con la imagen (sin detección de YOLO)
 VISUAL_MIN_SCORE = 0.62  # parecido mínimo (correlación normalizada) para aceptar la posición visual
 
@@ -95,7 +100,9 @@ GRIS_HUD = (222, 216, 211)   # gris claro de los instrumentos (BGR)
 FAMILIA = {"persona": "PER", "coche": "VEH", "camion": "VEH", "moto": "VEH", "bicicleta": "VEH",
            "perro": "ANI", "gato": "ANI", "animal": "ANI", "ave": "AIR", "avion": "AIR"}
 # estilo de cajas (19 dic): CAJAS_SIMPLES = caja completa sin ficha, azul para personas/animales, amarillo para el resto
-CAJAS_SIMPLES = os.environ.get("MR_CAJAS", "esquinas") == "simples"   # (19 dic tarde: Mau pidió regresar a las esquinas)
+# v1.9 (24 dic, pedido de Mau): "mr" = retícula propia (reticula.py), tecnológica pero sin tapar la escena; se aligera sola en multitudes
+CAJAS = os.environ.get("MR_CAJAS", "mr")
+CAJAS_SIMPLES = CAJAS == "simples"   # (19 dic tarde: Mau pidió regresar a las esquinas)
 SERES_VIVOS_CAJA = {"persona", "perro", "gato", "animal", "ave"}
 AZUL_VIVOS, AMARILLO_VEH = (240, 144, 76), (38, 183, 240)   # BGR
 COLOR_FAMILIA = {"PER": (240, 144, 76), "VEH": (38, 183, 240), "ANI": (103, 164, 50), "AIR": (214, 159, 214),
@@ -445,7 +452,7 @@ def precargar(rutas, especies=True):
             if clave in _PRECARGADOS:
                 continue
         try:
-            m = YOLO(ruta)
+            m = detector_mr.abrir(ruta)
             m.predict(negro, imgsz=224 if ruta == MODELO_ESPECIE else (640 if "640" in ruta else 1280), verbose=False)
             with _CANDADO_PRE:
                 _PRECARGADOS[clave] = m
@@ -605,7 +612,7 @@ class Motor:
         ruta_propio = os.path.join(AQUI, MODELO_PROPIO)
         ruta, tam = (modelo, None) if modelo else ((ruta_propio, None) if os.path.exists(ruta_propio) else modelos_mr.modelo("preciso"))
         self.ruta_modelo = ruta
-        self.modelo = _tomar_precargado(ruta) or YOLO(ruta)
+        self.modelo = _tomar_precargado(ruta) or detector_mr.abrir(ruta)
         self.nombres = dict(self.modelo.names)   # copia: .names se recalcula en cada acceso (lento)
         self.es_propio = list(self.nombres.values()) == CLASES
         self.filtro = None if self.es_propio else sorted(COCO_A_NUESTRA)
@@ -625,6 +632,7 @@ class Motor:
         self.conteo = {"ab": 0, "ba": 0, "PER": 0, "VEH": 0, "ANI": 0, "OTR": 0}
         self.usar_reid = True       # (medido en MOT16: sin mejora; listo para activarse) re-enganche por apariencia (StrongSORT / AIC2018 / CMU): menos cambios de ID
         self._huellas = None
+        self._seg = None
         self._alias = {}             # id del seguidor -> id de la pista que continúa
         self.verificar = True        # segunda opinión de YOLO11x (IA local más grande) antes de mostrar un objetivo nuevo
         self._verif = None
@@ -647,7 +655,7 @@ class Motor:
     def reiniciar(self):
         """Deja el motor listo para otra fuente (otro video u otra cámara) sin volver a cargar la IA."""
         self.pistas, self.lock, self.perdido_desde, self._alias = {}, None, None, {}
-        self._t_prev, self._cajas_prev, self._oc = None, [], None
+        self._t_prev, self._cajas_prev, self._oc, self._seg = None, [], None, None
         self.comp = CompensadorCamara(lag=self.comp.historial.maxlen)      # antes se comparaba con el último cuadro del video anterior
         self.poner_linea(self.linea)
         for x in ("brillo", "noche"):
@@ -911,6 +919,14 @@ class Motor:
                                       device=self.dispositivo, agnostic_nms=True,
                                       imgsz=self.imgsz or (960 if max(w, h) >= 1200 else 640))[0]
             res = self._oc(res, h, w)
+        elif SEGUIDOR == "mr" and not self.es_propio:
+            extra = {"tile": self.mosaico, "tile_overlap": 0.2} if self.mosaico and max(w, h) > self.mosaico else {}
+            res = self.modelo.predict(frame_ia, **extra, conf=min(self.conf, CONF_DETECTOR), classes=self.filtro, verbose=False, device=self.dispositivo,
+                                      agnostic_nms=True, quantize=(16 if self.medio and not self.ruta_modelo.endswith(".engine") else None),
+                                      imgsz=self.imgsz or (960 if max(w, h) >= 1200 else 640))[0]
+            if self._seg is None:
+                self._seg = nucleo.SeguidorMR(**{**modelos_mr.ajustes(self.ruta_modelo), **AJUSTES_SEG})
+            res = nucleo.Resultado(self._seg.paso(res.boxes.data.cpu().numpy(), afin if afin is not None else [1, 0, mov[0], 0, 1, mov[1]] if mov != (0.0, 0.0) else None))
         else:
             extra = {"tile": self.mosaico, "tile_overlap": 0.2} if self.mosaico and max(w, h) > self.mosaico else {}
             res = self.modelo.track(frame_ia, persist=True, **extra, conf=min(self.conf, CONF_DETECTOR), classes=self.filtro,
@@ -1179,11 +1195,16 @@ class Motor:
             try:
                 muchos = len(visibles) > 6          # más de 6: fichas compactas
                 self._ocupado = [(0, 0, pin_v.g(220), pin_v.g(70))]   # la barra de inteligencia
-                for p in sorted(visibles, key=lambda q: q.caja[1]):
+                ver = sorted(visibles, key=lambda q: q.caja[1])
+                cajas_v = [caja_dibujo(q) for q in ver]
+                self._nivel = RT.nivel_para(len(ver), getattr(self, "_nivel", None))
+                for p, cd, det in zip(ver, cajas_v, RT.atras(cajas_v)):
                     if p.id == self.lock:
                         continue
+                    if CAJAS == "mr":
+                        RT.dibujar_cv(vista, pin_v, cd, RT.color(p.clase), p.id, p.conf_media or p.conf, self._nivel, tuple(p.velocidad) if p.activo else None, det)
+                        continue
                     color = self._color(p)
-                    cd = caja_dibujo(p)
                     if CAJAS_SIMPLES:   # pedido de Mau (19 dic): caja completa sin texto; azul = seres vivos, amarillo = vehículos
                         col = AZUL_VIVOS if p.clase in SERES_VIVOS_CAJA else AMARILLO_VEH
                         cv2.rectangle(vista, (int(cd[0]), int(cd[1])), (int(cd[2]), int(cd[3])), col,
@@ -1223,7 +1244,7 @@ class Motor:
                            "distancia_m": round(p.distancia, 1) if p.distancia else None,
                            "kmh": round(p.kmh, 1) if p.kmh is not None else None,
                            "cara": (p.cara_nombre or p.cara_id) if p.cara_id else None,
-                           "conf": round(float(p.conf_media or p.conf), 2), "familia": familia(p.clase),
+                           "conf": round(float(p.conf_media or p.conf), 2), "rumbo": [round(float(v), 1) for v in p.velocidad] if p.activo else None, "familia": familia(p.clase),
                            "cabeza": ([round(v, 3) for v in (getattr(p, "cab_rel", None) or CABEZA_DEF)]
                                       if p.clase == "persona" and CABEZA else None)} for p in visibles],
         }

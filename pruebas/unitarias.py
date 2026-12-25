@@ -290,11 +290,103 @@ def cada_programa_usa_el_modelo_activo():
     import modelos_mr as M
     for nivel, t in M.TAM.items():
         ruta, tam = M.modelo(nivel)
-        assert tam == t and ruta.endswith((".engine", ".pt")), (ruta, tam)
+        assert tam == t and ruta.endswith((".engine", ".onnx", ".pt")), (ruta, tam)
     assert M.tam("x/mr_v18_640.engine") == 640 and M.tam("mr_v18.pt", "rapido") == 640
     for f in ("mr_desktop.py", "mr_intelligence.py", "app_celular.py"):
         assert "yolo11m_960" not in open(f, encoding="utf-8").read(), f        # nadie se queda con un modelo fijo viejo
 
+
+# ---------- v1.9 ----------
+def _seguir(pasos, camara=None, **k):
+    """pasos = lista de listas de cajas; devuelve los números que dio el seguidor en C++ en cada cuadro, en el orden de las cajas."""
+    import numpy as np
+    from nucleo import SeguidorMR
+    s, sal = SeguidorMR(**k), []
+    for cajas in pasos:
+        r = s.paso(np.array([[*c, 0.9, 0] for c in cajas], np.float32).reshape(-1, 6), camara)
+        o = {int(f[7]): int(f[4]) for f in r}
+        sal.append([o.get(i) for i in range(len(cajas))])
+    return sal
+
+
+@prueba
+def nucleo_conserva_el_numero_al_cruzarse_y_al_taparse():
+    # dos personas se cruzan de frente
+    r = _seguir([[(100 + 8 * i, 100, 140 + 8 * i, 220), (400 - 8 * i, 104, 440 - 8 * i, 224)] for i in range(38)])
+    assert r[-1] == r[2], (r[2], r[-1])
+    # una se tapa 20 cuadros y vuelve
+    v = lambda i: (100 + 3 * i, 100, 140 + 3 * i, 220)
+    r = _seguir([[v(i)] if not 15 <= i < 35 else [] for i in range(50)])
+    assert r[45] == r[10], (r[10], r[45])
+
+
+@prueba
+def nucleo_aguanta_basura():
+    import numpy as np
+    from nucleo import SeguidorMR, juntar
+    s = SeguidorMR()
+    for d in (np.zeros((0, 6)), np.array([[5, 5, 5, 5, .9, 0]]), np.array([[np.nan, 0, 10, 10, .9, 0]]), np.array([[0, 0, np.inf, 10, .9, 0]]), np.random.rand(900, 6) * 1000):
+        r = s.paso(d)
+        assert np.isfinite(r).all() and len(r) <= 1024
+    assert len(juntar(np.zeros((0, 6)))) == 0
+    c = np.array([[0, 0, 100, 50, .9, 2], [2, 1, 101, 51, .6, 7], [300, 0, 400, 50, .8, 2]], np.float32)
+    assert len(juntar(c)) == 2                              # coche y camión en el mismo lugar = un solo objeto
+
+
+@prueba
+def nucleo_sigue_con_la_camara_en_movimiento():
+    A = [1, 0, 60, 0, 1, -25]                               # la cámara brinca 65 px por cuadro: más que la persona de ancha
+    r = _seguir([[(100 + 60 * i, 900 - 25 * i, 130 + 60 * i, 970 - 25 * i)] for i in range(20)], A)
+    assert len({x[0] for x in r[1:]}) == 1, r
+
+
+@prueba
+def nucleo_mide_el_movimiento_de_la_camara():
+    import ctypes as C
+    import cv2
+    import numpy as np
+    from nucleo import _cargar
+    L, p = _cargar(), lambda a, t: a.ctypes.data_as(C.POINTER(t))
+    im = cv2.GaussianBlur(np.random.default_rng(3).integers(0, 255, (54, 96), np.uint8), (0, 0), 1)
+    im = cv2.resize(im, (1280, 720), interpolation=cv2.INTER_CUBIC)
+    M = cv2.getRotationMatrix2D((640, 360), 1.5, 1.02); M[:, 2] += (18, -9)
+    b = cv2.warpAffine(im, M, (1280, 720), borderMode=cv2.BORDER_REFLECT)
+    q = [cv2.resize(x, (192, 108), interpolation=cv2.INTER_AREA).copy() for x in (im, b)]
+    A = np.zeros(6, np.float32)
+    assert L.mr_camara(p(q[0], C.c_ubyte), p(q[1], C.c_ubyte), 192, 108, p(A, C.c_float)) > 10
+    A = A.reshape(2, 3).astype(float); A[:, 2] *= 1280 / 192
+    x = np.array([[200, 200, 1], [1000, 500, 1.0]])
+    assert np.abs(x @ A.T - x @ M.T).max() < 2.5, A
+    assert L.mr_camara(p(np.zeros((108, 192), np.uint8), C.c_ubyte), p(q[1], C.c_ubyte), 192, 108, p(np.zeros(6, np.float32), C.c_float)) == 0
+
+
+@prueba
+def detector_devuelve_las_cajas_en_su_lugar():
+    import numpy as np
+    import detector_mr as D
+    for ruta, forma in (("mr_v19_1280x736.engine", (720, 1280)), ("mr_v19_1280x736.engine", (1080, 1920)), ("mr_v19_640x640.engine", (720, 1280)), ("mr_v19_1280x736.engine", (900, 506))):
+        d = D.DetectorMR.__new__(D.DetectorMR); d.ruta, (d.h, d.w), d._parado = ruta, D.medidas(ruta), False
+        h, w = forma; caja = np.array([w * .25, h * .5, w * .35, h * .9])
+        im = np.zeros((h, w, 3), np.uint8); im[int(caja[1]):int(caja[3]), int(caja[0]):int(caja[2])] = 255
+
+        def red(x):                                         # red de mentira: encuentra el rectángulo blanco
+            y, xx = np.nonzero(x[..., 0] > 200)
+            a, b, c, e = xx.min(), y.min(), xx.max() + 1, y.max() + 1
+            return np.array([[(a + c) / 2 / d.w, (b + e) / 2 / d.h, (c - a) / d.w, (e - b) / d.h, .9, 0], [.5, .5, .1, .1, .05, 0]], np.float32)
+        d.red = red
+        r = d.predict(im, conf=.3, classes=[0])[0].boxes.data.cpu().numpy()
+        assert len(r) == 1 and np.abs(r[0, :4] - caja).max() < 4, (ruta, forma, r, caja)
+    assert D.es_mio("mr_v19_640x640.onnx") and not D.es_mio("mr_v18_640.engine") and not D.es_mio("yolo11m.pt")
+
+
+@prueba
+def ia_local_recibe_los_datos_ya_contados():
+    import ia_local as I
+    t = I.en_pantalla({"objetivos": [{"clase": "persona", "activo": True}] * 3 + [{"clase": "coche", "activo": False}] * 2})
+    assert "persona: 3 en total, 3 moviéndose y ninguno sin moverse" in t and "coche: 2 en total, ninguno moviéndose y 2 sin moverse" in t, t
+    assert "no se ve" in I.en_pantalla(None) and "no se ve" in I.en_pantalla({"objetivos": []})
+    assert I.preguntar("   ") == "Escribe una pregunta."
+    assert not I._S.vivo()                                  # nada de esto prende la IA
 
 if __name__ == "__main__":
     for n in OK:

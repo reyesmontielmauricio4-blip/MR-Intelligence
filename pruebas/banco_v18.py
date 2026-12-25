@@ -116,7 +116,24 @@ def dron(nom):
     return 25.0, MAX_DRON, cuadro, gt, ("PER", "VEH")
 
 
+def mundo(nom):
+    """v1.9: vuelos por ciudades 3D (v19/mundo/mundo.py). Hay profundidad, cosas que se tapan y objetos que sí se mueven, con respuesta exacta."""
+    d = f"{DATOS}/v19/videos/{nom}"
+    g = np.loadtxt(d + "/gt.csv", delimiter=",", ndmin=2); imgs = sorted(glob.glob(d + "/img1/*.jpg"))
+
+    def gt(i):
+        f = g[g[:, 0] == i].copy(); per = f[:, 6] == 0
+        f[per, 2:6] = f[per, 9:13]                          # personas: cuerpo completo, como en MOT16
+        h = f[:, 5] - f[:, 3]
+        si = (f[:, 7] >= 0.35) & (h >= 14) & (f[:, 4] - f[:, 2] >= 6)
+        return f[si, 1].astype(int).tolist(), f[si, 2:6], ["PER" if k == 0 else "VEH" for k in f[si, 6]], f[~si, 2:6]
+    gt.mueve = {int(k): bool(v) for k, v in g[:, [1, 8]]}
+    return 25.0, len(imgs), lambda i: cv2.imread(imgs[i]), gt, ("PER", "VEH")
+
+
 def secuencias(conj):
+    if conj == "mundo":
+        return [(mundo, s) for s in sorted(os.listdir(f"{DATOS}/v19/videos"))]
     if conj == "personas":
         return [(mot, s) for s in sorted(os.listdir(f"{DATOS}/MOT16/train"))]
     if conj == "camaras":
@@ -128,6 +145,28 @@ def grabar(modelo, nombre, conjuntos):
     from ultralytics import YOLO
     from clases import COCO_A_NUESTRA
     os.makedirs(CACHE, exist_ok=True)
+    if modelo.startswith("dfine:") or "&" in modelo:
+        sys.path.insert(0, os.path.join(AQUI, "v19"))
+        from juez import abrir
+        from nucleo import juntar
+        from detector_mr import cuerpos
+
+        def a_cuerpos(r):
+            t = r[:, 2:4] - r[:, :2]; r = cuerpos(np.c_[(r[:, :2] + r[:, 2:4]) / 2, t, r[:, 4:]])
+            return np.c_[r[:, :2] - r[:, 2:4] / 2, r[:, :2] + r[:, 2:4] / 2, r[:, 4:]]
+        f_ = abrir(modelo, "dron"); quiero = sorted(COCO_A_NUESTRA)
+        for conj in conjuntos:
+            c, t0 = {}, time.time()
+            for f, s in secuencias(conj):
+                _, n, cuadro, _, _ = f(s)
+                for i in range(0, n, 4):
+                    k = list(range(i, min(n, i + 4)))
+                    for j, r in zip(k, f_([cuadro(j) for j in k])):
+                        r = a_cuerpos(r)
+                        c[f"{s}/{j}"] = juntar(r[(r[:, 4] >= 0.10) & np.isin(r[:, 5], quiero)].astype(np.float32), 0.7)
+            np.savez_compressed(f"{CACHE}/{nombre}_{conj}.npz", **c)
+            print(f"{nombre} {conj}: {len(c)} cuadros, {time.time() - t0:.0f} s", flush=True)
+        return
     m = YOLO(modelo, task="detect"); medio = {} if modelo.endswith(".engine") else {"quantize": 16}
     for conj in conjuntos:
         c, t0 = {}, time.time()
@@ -190,12 +229,17 @@ def correr(arg):
             acc[k].update([ids[j] for j in q], [o["id"] for o in obj], d)
             if conj == "dron":
                 activos += [bool(o["activo"]) for o in obj]; kmh += [o["kmh"] or 0.0 for o in obj]
+            elif conj == "mundo" and len(h):                # ¿acierta en decir quién se mueve y quién no?
+                for x in range(len(g)):
+                    y = int(u[x].argmax())
+                    if u[x, y] >= 0.5:
+                        activos.append(bool(obj[y]["activo"]) == gt.mueve[ids[q[x]]])
     for k in fams:
         pegado += (1 - acc[k].mot_events["D"].dropna()).tolist()      # solo cajas emparejadas con su objeto
     mh = mm.metrics.create()
     cu = ["num_objects", "num_misses", "num_false_positives", "num_switches", "idtp", "idfp", "idfn"]
     r = sum(np.array([mh.compute(acc[k], metrics=[x])[x].iloc[0] for x in cu], float) for k in fams)
-    return conj, s, r, pegado, activos, kmh, tiempo, n, temblor
+    return conj, s, r, pegado, activos, kmh, tiempo, n, temblor or [0.0]
 
 
 def medir(nombre, etiqueta, conjuntos):
@@ -212,6 +256,8 @@ def medir(nombre, etiqueta, conjuntos):
         if c == "dron":
             a, k = np.array(sum((r[4] for r in x), [])), np.array(sum((r[5] for r in x), []))
             t += f" · falsos activos {100 * a.mean():.1f} % · km/h falsos {np.median(k):.1f} (p90 {np.percentile(k, 90):.0f})"
+        elif c == "mundo":
+            t += f" · acierta quién se mueve {100 * np.mean(sum((r[4] for r in x), [])):.1f} %"
         t += f" · {1000 * sum(r[6] for r in x) / sum(r[7] for r in x):.1f} ms CPU"
         print(t, flush=True)
         with open(os.path.join(AQUI, "v18", "banco.txt"), "a", encoding="utf-8") as fo:

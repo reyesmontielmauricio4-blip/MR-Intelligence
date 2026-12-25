@@ -1269,32 +1269,7 @@ function rrect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,
 function cabeza(ctx,x,y,ancho){   // punto rojo MR pegado a la cabeza (relativo al cuadro suave)
   const r=Math.max(2.2,Math.min(5,ancho*.035));ctx.save();ctx.fillStyle='rgba(232,52,60,.28)';ctx.beginPath();ctx.arc(x,y,r*2.1,0,6.3);ctx.fill();
   ctx.fillStyle='#e8343c';ctx.strokeStyle='rgba(235,238,242,.9)';ctx.lineWidth=Math.max(1,r*.35);ctx.beginPath();ctx.arc(x,y,r,0,6.3);ctx.fill();ctx.stroke();ctx.restore();}
-function reticula(ctx,x1,y1,x2,y2,o,edad,g,W,H,pocos,muchos){
-  if(datos&&datos.objetivos.length>30&&o.id!==datos.lock){   // modo multitud: cuadro fino del color de su familia, sin ficha
-    const CF=COLFAM[o.familia]||COLFAM.OBJ;ctx.save();ctx.lineWidth=datos.objetivos.length>60?1:1.2;
-    ctx.strokeStyle=`rgba(${CF[0]},${CF[1]},${CF[2]},${o.activo?.8:.55})`;ctx.strokeRect(x1,y1,x2-x1,y2-y1);ctx.restore();return;}
-  // entrada: las esquinas llegan desde afuera y se encienden en 280 ms
-  const k=Math.min(1,edad/280),e=1-Math.pow(1-k,3),ex=(1-e)*Math.min(26,(x2-x1)*.25);
-  x1-=ex;y1-=ex;x2+=ex;y2+=ex;const w=x2-x1,h=y2-y1,L=Math.max(8,Math.min(28,Math.min(w,h)*.16));
-  const CF=COLFAM[o.familia]||COLFAM.OBJ,C=[211,216,222],cs=(a)=>`rgba(${C[0]},${C[1]},${C[2]},${a})`,cf=`rgb(${CF[0]},${CF[1]},${CF[2]})`;
-  ctx.save();ctx.globalAlpha=.35+.65*e;ctx.lineCap='round';ctx.lineJoin='miter';
-  // sin uniones ni relleno: solo esquinas (se ve el ambiente)
-  ctx.beginPath();for(const [px,py,dx,dy] of [[x1,y1,1,1],[x2,y1,-1,1],[x1,y2,1,-1],[x2,y2,-1,-1]]){ctx.moveTo(px+dx*L,py);ctx.lineTo(px,py);ctx.lineTo(px,py+dy*L);}
-  ctx.lineWidth=g+1.4;ctx.strokeStyle='rgba(0,0,0,.4)';ctx.stroke();                         // contorno para fondos claros
-
-  ctx.lineWidth=g;ctx.strokeStyle=cs(.97);ctx.stroke();ctx.shadowBlur=0;
-  if(false){ctx.lineWidth=1;ctx.strokeStyle=cs(.6);ctx.beginPath();                 // marcas a mitad de cada lado
-    const t=4,cx=(x1+x2)/2,cy=(y1+y2)/2;ctx.moveTo(cx,y1);ctx.lineTo(cx,y1+t);ctx.moveTo(cx,y2);ctx.lineTo(cx,y2-t);ctx.moveTo(x1,cy);ctx.lineTo(x1+t,cy);ctx.moveTo(x2,cy);ctx.lineTo(x2-t,cy);ctx.stroke();}
-  // ficha mínima: ● VEH 012  (poca info: se ve el entorno)
-  const txt=(CODIGO[o.clase]||'OBJ')+' '+String(o.id).padStart(3,'0');ctx.font='600 9px ui-monospace,Consolas,monospace';
-  const wt=ctx.measureText(txt).width+17,hT=13;let tx=Math.min(Math.max(2,x1),W-wt-2);
-  const choca=yy=>ocupadas.reduce((a,r)=>a+Math.max(0,Math.min(tx+wt,r[2])-Math.max(tx,r[0]))*Math.max(0,Math.min(yy+hT,r[3])-Math.max(yy,r[1])),0);
-  let ops=[y1-hT-2,y1+2,y2+2].filter(yy=>yy>=0&&yy+hT<=H);if(!ops.length)ops=[Math.max(0,y1)];
-  let ty=ops[0],mejor=1e18;ops.forEach((yy,i)=>{const c=choca(yy)*10+i;if(c<mejor){mejor=c;ty=yy;}});ocupadas.push([tx,ty,tx+wt,ty+hT]);
-  ctx.textBaseline='middle';ctx.fillStyle='rgba(12,15,19,.55)';rrect(ctx,tx,ty,wt,hT,6.5);ctx.fill();
-  ctx.fillStyle=cf;ctx.beginPath();ctx.arc(tx+7,ty+hT/2,2.3,0,6.3);ctx.fill();
-  ctx.fillStyle=o.activo?'#d3d8de':'#969ea8';ctx.fillText(txt,tx+12,ty+hT/2+.5);
-  ctx.textBaseline='top';ctx.restore();}
+/*RETICULA_MR*/
 function esquinas(ctx,x1,y1,x2,y2,col,g,dash){
   const L=Math.max(10,Math.min(x2-x1,y2-y1)*0.2);ctx.lineWidth=g;ctx.strokeStyle=col;ctx.setLineDash(dash?[6,5]:[]);
   ctx.beginPath();for(const [px,py,dx,dy] of [[x1,y1,1,1],[x2,y1,-1,1],[x1,y2,1,-1],[x2,y2,-1,-1]]){ctx.moveTo(px+dx*L,py);ctx.lineTo(px,py);ctx.lineTo(px,py+dy*L);}
@@ -1309,12 +1284,13 @@ function dibujar(t){
   if(corriendo&&datos){
     const r=rectVideo(),X=x=>r.x+x*r.w,Y=y=>r.y+y*r.h,muchos=datos.objetivos.length>6,pocos=datos.objetivos.length<=6;ocupadas=[[0,0,230,80]];
     ctx.textBaseline='top';
+    const LS=[];
     for(const o of datos.objetivos){if(o.id===datos.lock&&cajas['L'])continue;const c=cajas[o.id];if(!c)continue;
-      const b=paso(c);let x1=X(b[0]),y1=Y(b[1]),x2=X(b[2]),y2=Y(b[3]);
-      if(o.clase==='persona'){const px=(x2-x1)*0.02,py=(y2-y1)*0.01;x1-=px;x2+=px;y1-=py;y2+=py;}  // cuadro del tamaño del objeto
-      if(!c.t0)c.t0=performance.now();
-      reticula(ctx,x1,y1,x2,y2,o,performance.now()-c.t0,Math.max(.85,Math.min(1.4,Math.min(x2-x1,y2-y1)/100)),W,H,pocos,muchos);   // más fino si está lejos
-      if(o.cabeza){const bx1=X(b[0]),by1=Y(b[1]),bw=X(b[2])-bx1,bh=Y(b[3])-by1;cabeza(ctx,bx1+o.cabeza[0]*bw,by1+o.cabeza[1]*bh,bw);}}
+      const b=paso(c);if(!c.t0)c.t0=performance.now();LS.push({o,c,x1:X(b[0]),y1:Y(b[1]),x2:X(b[2]),y2:Y(b[3])});}
+    LS.sort((a,b)=>a.y2-b.y2);nivelMR=nivelPara(LS.length,nivelMR);const TP=atras(LS),ahoraMR=performance.now();
+    LS.forEach(({o,c,x1,y1,x2,y2},i)=>{const ru=o.rumbo||[0,0],vivo=['persona','perro','gato','animal','ave'].includes(o.clase);
+      reticula(ctx,x1,y1,x2-x1,y2-y1,1,{color:vivo?'#5cc4ff':'#ffc53d',num:o.id,conf:o.conf,dx:ru[0],dy:ru[1],mueve:!!o.rumbo,edad:ahoraMR-c.t0,nivel:nivelMR,atras:TP[i]});
+      if(o.cabeza)cabeza(ctx,x1+o.cabeza[0]*(x2-x1),y1+o.cabeza[1]*(y2-y1),x2-x1);});
     const L=datos.lock_hud,c=cajas['L'];
     if(L&&c){const b=paso(c);let x1=X(b[0]),y1=Y(b[1]),x2=X(b[2]),y2=Y(b[3]);const m=4;
       x1=Math.max(m,x1);y1=Math.max(m,y1);x2=Math.min(W-m,x2);y2=Math.min(H-m,y2);
@@ -1415,6 +1391,15 @@ $('#recargar').onclick=cargarEventos;
 function cargarEventos(){fetch('/eventos').then(r=>r.json()).then(f=>{
   $('#tabla').innerHTML=f.length?f.map(e=>`<tr><td>${e.hora.slice(11)}</td><td>#${e.id} ${e.clase}${e.especie?' ('+e.especie+')':''}</td><td class="${e.evento==='inactivo'?'ina':'act'}">${e.evento}</td><td>${e.distancia_m?'~'+e.distancia_m+' m':''}</td></tr>`).join(''):'<tr><td class="mut">Sin eventos hoy.</td></tr>';});}
 </script></body></html>"""
+
+
+def _reticula_js():
+    """La misma retícula de la app independiente del celular (movil/app/reticula.js): un solo dibujo para todas las apps."""
+    with open(os.path.join(AQUI, "movil", "app", "reticula.js"), encoding="utf-8") as f:
+        return f.read().replace("export ", "") + "\nlet nivelMR=null;\n"
+
+
+PAGINA = PAGINA.replace("/*RETICULA_MR*/", _reticula_js())
 
 
 @app.get("/")

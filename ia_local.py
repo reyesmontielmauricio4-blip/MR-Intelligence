@@ -1,16 +1,28 @@
-"""IA local de MR Technology (Ollama, en esta PC): explica con palabras lo que vio la cámara.
+"""IA local de MR Intelligence v1.9: viene integrada, no hay que instalar Ollama ni nada aparte.
 
-- resumir_eventos(): lee los eventos del día (apariciones, lock, activo/inactivo, caras) y le pide a la IA
-  local un resumen corto en español, como un reporte de guardia.
-- describir(frame): le manda un cuadro a la IA local (si el modelo ve imágenes) y le pide qué hay en la escena.
+  Qwen3.5-2B (Apache 2.0, lee español y ve imágenes) corriendo con llama.cpp (MIT) dentro de esta misma carpeta:
+    ia_motor/llama-server.exe   +   modelos/ia/Qwen3.5-2B-Q4_K_M.gguf   +   modelos/ia/mmproj-F16.gguf
 
-YOLO detecta y sigue (rápido, cada cuadro); la IA local piensa y explica (lento, solo cuando se le pide).
-Nada sale de la PC. Si Ollama no está abierto, lo dice y no pasa nada más.
-"""
+- describir(cuadro)            qué hay en la imagen
+- resumir_eventos()            reporte del día, como el de un guardia
+- preguntar(texto, info, ...)  contesta preguntas con lo que la cámara está viendo y lo que pasó hoy
+
+YOLO y D-FINE detectan en cada cuadro; esta IA piensa y explica, solo cuando se le pide. Se prende sola con la primera pregunta,
+se apaga sola a los 4 minutos sin uso (para dejarle la gráfica a la detección) y nada sale de la PC: solo escucha en 127.0.0.1,
+en un puerto al azar y con una contraseña nueva cada vez. Si faltan sus archivos, usa Ollama si está abierto."""
+import atexit
 import base64
 import csv
+import glob
 import json
 import os
+import secrets
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
 import urllib.request
 from collections import Counter
 from datetime import date
@@ -20,86 +32,240 @@ import cv2
 AQUI = os.path.dirname(os.path.abspath(__file__))
 OLLAMA = "http://127.0.0.1:11434"
 PREFERIDOS = ["mimo-v2.6:9b", "qwen3:8b", "qwen2.5vl:7b", "llava:7b"]
+APAGAR_SEG = 240
+MINIMO_GPU_MB = 2600          # memoria de video libre para usar la gráfica; con menos, usa el procesador
+REGLAS = ("Eres MR, el asistente de un sistema de cámaras de seguridad que corre en la computadora del dueño. Contestas en español de "
+          "México, corto y claro, con frases simples. Usas solo los datos o la imagen que te dan: si algo no viene ahí, dices que no lo "
+          "sabes. No inventas nombres, no adivinas quién es una persona ni sus intenciones.")
 
 
-def _pedir(ruta, datos, espera=180):
-    req = urllib.request.Request(OLLAMA + ruta, data=json.dumps(datos).encode(), headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=espera) as r:
-        return json.loads(r.read())
+def _archivos():
+    ex = next((x for x in (os.path.join(AQUI, "ia_motor", "llama-server" + (".exe" if os.name == "nt" else "")),) if os.path.exists(x)), None)
+    g = [f for f in sorted(glob.glob(os.path.join(AQUI, "modelos", "ia", "*.gguf"))) if "mmproj" not in f]
+    v = glob.glob(os.path.join(AQUI, "modelos", "ia", "mmproj*.gguf"))
+    return (ex, g[0], v[0] if v else None) if ex and g else None
+
+
+def _gpu_libre():
+    try:
+        r = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return int(r.stdout.split()[0])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return 0
+
+
+def _amarrar(p):
+    """Windows: si la app se cierra (aunque truene), la IA se cierra con ella. Sin esto quedaría viva ocupando la gráfica."""
+    if os.name != "nt":
+        return None
+    import ctypes as C
+    from ctypes import wintypes as T
+
+    class Basico(C.Structure):
+        _fields_ = [("a", C.c_int64), ("b", C.c_int64), ("banderas", T.DWORD), ("c", C.c_size_t), ("d", C.c_size_t), ("e", T.DWORD), ("f", C.c_size_t), ("g", T.DWORD), ("h", T.DWORD)]
+
+    class Completo(C.Structure):
+        _fields_ = [("basico", Basico), ("io", C.c_uint64 * 6), ("m", C.c_size_t * 4)]
+    k = C.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = T.HANDLE
+    k.CreateJobObjectW.argtypes = [C.c_void_p, T.LPCWSTR]
+    k.SetInformationJobObject.argtypes = [T.HANDLE, C.c_int, C.c_void_p, T.DWORD]
+    k.AssignProcessToJobObject.argtypes = [T.HANDLE, T.HANDLE]
+    j, x = k.CreateJobObjectW(None, None), Completo()
+    x.basico.banderas = 0x2000                        # KILL_ON_JOB_CLOSE
+    k.SetInformationJobObject(j, 9, C.byref(x), C.sizeof(x))
+    k.AssignProcessToJobObject(j, int(p._handle))
+    return j
+
+
+class _Servidor:
+    def __init__(self):
+        self.p, self.url, self.clave, self.trabajo, self.candado, self.uso, self.en_gpu = None, "", "", None, threading.RLock(), 0.0, False
+
+    def vivo(self):
+        return self.p is not None and self.p.poll() is None
+
+    def prender(self):
+        with self.candado:
+            self.uso = time.time()
+            if self.vivo():
+                return True
+            a = _archivos()
+            if not a:
+                return False
+            for gpu in ((True, False) if _gpu_libre() >= MINIMO_GPU_MB else (False,)):
+                if self._abrir(a, gpu):
+                    threading.Thread(target=self._vigilar, daemon=True).start()
+                    return True
+            return False
+
+    def _abrir(self, a, gpu):
+        ex, modelo_, vista = a
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            puerto = s.getsockname()[1]
+        self.clave, self.url, self.en_gpu = secrets.token_urlsafe(24), f"http://127.0.0.1:{puerto}", gpu
+        orden = [ex, "-m", modelo_, "--host", "127.0.0.1", "--port", str(puerto), "-c", "4096", "-np", "1", "-ngl", "99" if gpu else "0",
+                 "-t", str(max(2, (os.cpu_count() or 4) // 2)), "--reasoning-budget", "0", "--no-webui"]
+        if vista:
+            orden += ["--mmproj", vista] + ([] if gpu else ["--no-mmproj-offload"])
+        # la contraseña va por el entorno, no en la línea de órdenes (cualquier programa puede leer las líneas de órdenes)
+        env = dict(os.environ, LLAMA_API_KEY=self.clave)
+        env.pop("CUDA_VISIBLE_DEVICES", None)
+        os.makedirs(os.path.join(AQUI, "app_datos"), exist_ok=True)
+        with open(os.path.join(AQUI, "app_datos", "ia_local.log"), "wb") as reg:
+            self.p = subprocess.Popen(orden, stdout=reg, stderr=reg, stdin=subprocess.DEVNULL, env=env, cwd=os.path.dirname(ex), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self.trabajo = _amarrar(self.p)
+        fin = time.time() + 90
+        while time.time() < fin and self.vivo():
+            try:
+                with urllib.request.urlopen(self.url + "/health", timeout=2) as r:
+                    if r.status == 200:
+                        return True
+            except OSError:
+                time.sleep(0.25)
+        self.apagar()
+        return False
+
+    def _vigilar(self):
+        while self.vivo():
+            time.sleep(5)
+            with self.candado:
+                if time.time() - self.uso > APAGAR_SEG:
+                    self.apagar()
+
+    def apagar(self):
+        with self.candado:
+            if self.vivo():
+                self.p.terminate()
+                try:
+                    self.p.wait(8)
+                except subprocess.TimeoutExpired:
+                    self.p.kill()
+            self.p = None
+
+    def hablar(self, mensajes, largo):
+        if not self.prender():
+            return None
+        with self.candado:                                    # una pregunta a la vez
+            self.uso = time.time()
+            q = urllib.request.Request(self.url + "/v1/chat/completions", json.dumps({
+                "messages": mensajes, "max_tokens": largo, "temperature": 0.2, "top_p": 0.9, "repeat_penalty": 1.08,
+                "chat_template_kwargs": {"enable_thinking": False}}).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + self.clave})
+            with urllib.request.urlopen(q, timeout=240) as r:
+                t = json.loads(r.read())["choices"][0]["message"].get("content") or ""
+            self.uso = time.time()
+        return t
+
+
+_S = _Servidor()
+atexit.register(_S.apagar)
+
+
+def _ollama():
+    try:
+        nombres = [m["name"] for m in json.loads(urllib.request.urlopen(OLLAMA + "/api/tags", timeout=3).read())["models"]]
+    except (OSError, ValueError, KeyError):
+        return None
+    return next((p for p in PREFERIDOS if p in nombres), nombres[0] if nombres else None)
 
 
 def modelo():
-    try:
-        nombres = [m["name"] for m in json.loads(urllib.request.urlopen(OLLAMA + "/api/tags", timeout=5).read())["models"]]
-    except Exception:
-        return None
-    for p in PREFERIDOS:
-        if p in nombres:
-            return p
-    return nombres[0] if nombres else None
+    """Nombre de la IA que se va a usar, o None si no hay ninguna."""
+    a = _archivos()
+    return os.path.splitext(os.path.basename(a[1]))[0] if a else _ollama()
 
 
-def _generar(prompt, imagen=None):
-    m = modelo()
+def _generar(prompt, imagen=None, largo=260):
+    if _archivos():
+        partes = prompt if imagen is None else [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + imagen}}, {"type": "text", "text": prompt}]
+        try:
+            t = _S.hablar([{"role": "system", "content": REGLAS}, {"role": "user", "content": partes}], largo)
+        except (OSError, ValueError, KeyError) as e:
+            return f"La IA local no respondió ({e}). Vuelve a intentarlo."
+        if t is None:
+            return "La IA local no pudo abrir. El motivo está en app_datos/ia_local.log."
+        return t.split("</think>")[-1].strip() or "(la IA local no dijo nada)"
+    m = _ollama()
     if m is None:
-        return "La IA local (Ollama) no está abierta. Ábrela y vuelve a intentar."
-    datos = {"model": m, "prompt": prompt, "stream": False, "think": False, "keep_alive": 0,
-             "options": {"temperature": 0.3, "num_predict": 400}}
+        return "Falta la IA local. Ejecuta instalar.cmd para bajarla."
+    datos = {"model": m, "system": REGLAS, "prompt": prompt, "stream": False, "think": False, "keep_alive": 0, "options": {"temperature": 0.3, "num_predict": largo}}
     if imagen is not None:
         datos["images"] = [imagen]
     try:
-        r = _pedir("/api/generate", datos)
-    except Exception as e:
-        if imagen is not None:
-            return f"Este modelo local no pudo ver la imagen ({e})."
-        return f"La IA local no respondió: {e}"
-    texto = (r.get("response") or "").strip()
-    if "</think>" in texto:
-        texto = texto.split("</think>", 1)[1].strip()
-    return texto or "(la IA local no dijo nada)"
+        with urllib.request.urlopen(urllib.request.Request(OLLAMA + "/api/generate", json.dumps(datos).encode(), {"Content-Type": "application/json"}), timeout=180) as r:
+            t = json.loads(r.read()).get("response") or ""
+    except (OSError, ValueError) as e:
+        return f"La IA local no respondió ({e})."
+    return t.split("</think>")[-1].strip() or "(la IA local no dijo nada)"
+
+
+def _jpg(frame, lado=768):
+    s = min(1.0, lado / max(frame.shape[:2]))
+    if s < 1:
+        frame = cv2.resize(frame, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+    return base64.b64encode(cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()).decode()
+
+
+def datos_del_dia(dia=None):
+    """Lo que pasó en el día, contado por el programa (la IA no cuenta: solo lo explica). None si no hay nada."""
+    ruta = os.path.join(AQUI, "registros", f"eventos_{(dia or date.today()):%Y-%m-%d}.csv")
+    if not os.path.exists(ruta):
+        return None
+    with open(ruta, encoding="utf-8") as f:
+        filas = list(csv.DictReader(f))
+    if not filas:
+        return None
+    aparecen = [r for r in filas if r["evento"] == "aparece"]
+    horas = Counter(r["hora"][11:13] for r in aparecen)
+    conocidas = Counter(r["evento"].split(" ", 1)[1] for r in filas if r["evento"].startswith("cara_conocida"))
+    return {"primer registro": filas[0]["hora"][11:16], "último registro": filas[-1]["hora"][11:16],
+            "cuántas veces apareció cada cosa": dict(Counter(r["clase"] for r in aparecen).most_common()),
+            "horas con más movimiento": {f"{h}:00 a {h}:59": n for h, n in horas.most_common(3)},
+            "caras nuevas": sum(r["evento"].startswith("cara_nueva") for r in filas), "caras conocidas": dict(conocidas.most_common(8)) or "ninguna"}
 
 
 def resumir_eventos(dia=None):
-    ruta = os.path.join(AQUI, "registros", f"eventos_{(dia or date.today()):%Y-%m-%d}.csv")
-    if not os.path.exists(ruta):
+    d = datos_del_dia(dia)
+    if d is None:
         return "Hoy todavía no hay eventos registrados."
-    with open(ruta, encoding="utf-8") as f:
-        filas = [r for r in csv.DictReader(f)]
-    if not filas:
-        return "Hoy todavía no hay eventos registrados."
-    aparecen = Counter(r["clase"] for r in filas if r["evento"] == "aparece")
-    especies = Counter(f"{r['clase']} ({r['especie']})" for r in filas if r["especie"] and r["evento"] == "aparece")
-    locks = [r for r in filas if r["evento"] == "lock"]
-    caras_n = [r for r in filas if r["evento"].startswith("cara_nueva")]
-    caras_c = Counter(r["evento"].split(" ", 1)[1] for r in filas if r["evento"].startswith("cara_conocida"))
-    horas = Counter(r["hora"][11:13] for r in filas if r["evento"] == "aparece")
-    datos = {
-        "desde": filas[0]["hora"][11:19], "hasta": filas[-1]["hora"][11:19],
-        "apariciones_por_clase": dict(aparecen.most_common()),
-        "especies_vistas": dict(especies.most_common(8)),
-        "horas_con_mas_movimiento": dict(horas.most_common(4)),
-        "locks": len(locks), "ultimo_lock": (locks[-1]["hora"][11:19] + " " + locks[-1]["clase"]) if locks else None,
-        "caras_nuevas": len(caras_n), "caras_conocidas_vistas": dict(caras_c.most_common(8)),
-    }
-    prompt = ("Eres el asistente de seguridad de una casa (sistema MR Technology). Con estos datos del día escribe un "
-              "reporte corto en español (5 a 8 líneas, frases simples), como un guardia que informa al dueño: qué se vio, "
-              "a qué horas hubo más movimiento, si hubo caras nuevas o conocidas y si algo merece atención. No inventes "
-              "nada que no esté en los datos: si caras_nuevas es 0 y caras_conocidas_vistas está vacío, di que no se "
-              "registraron caras (no digas que eran conocidas).\n\nDATOS: " + json.dumps(datos, ensure_ascii=False))
-    return _generar(prompt)
+    return _generar("Escribe el reporte de guardia del día en 4 a 6 frases: qué se vio, a qué horas hubo más movimiento y si hubo caras nuevas o "
+                    "conocidas. Una misma persona o vehículo puede haber aparecido varias veces, así que di \"apariciones\", no \"personas distintas\"."
+                    "\n\nDATOS: " + json.dumps(d, ensure_ascii=False))
 
 
 def describir(frame):
-    s = min(1.0, 768 / max(frame.shape[:2]))
-    if s < 1:
-        frame = cv2.resize(frame, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
-    img = base64.b64encode(cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()).decode()
-    prompt = ("Eres una cámara de seguridad inteligente. Describe en español, en 3 o 4 frases cortas, qué hay en esta "
-              "imagen: cuántas personas, qué hacen, vehículos o animales, y si algo parece fuera de lo normal. "
-              "No adivines quién es nadie.")
-    return _generar(prompt, img)
+    return _generar("Describe en 2 o 3 frases qué hay en esta imagen de la cámara: personas y qué hacen, vehículos o animales, y el lugar. "
+                    "Ignora las cajas, líneas y letras dibujadas encima.", _jpg(frame), 200)
+
+
+def en_pantalla(info):
+    """Lo que el rastreador ve ahora, ya contado y en palabras: una IA chica se equivoca si tiene que cruzar números."""
+    objs = (info or {}).get("objetivos") or []
+    if not objs:
+        return "no se ve ninguna persona, vehículo ni animal"
+    t = Counter(o.get("clase", "objeto") for o in objs)
+    m = Counter(o.get("clase", "objeto") for o in objs if o.get("activo"))
+    return "; ".join(f"{c}: {n} en total, {m[c] or 'ninguno'} moviéndose y {n - m[c] or 'ninguno'} sin moverse" for c, n in t.most_common())
+
+
+VER = ("ves", "ve ", "hay en", "imagen", "color", "describe", "ropa", "lleva", "haciendo", "hacen", "parece", "lugar", "donde", "dónde", "mira", "foto")
+
+
+def preguntar(texto, info=None, frame=None):
+    """Pregunta libre. Los números salen del rastreador y del registro; la imagen solo se manda si la pregunta es sobre cómo se ve algo."""
+    texto = " ".join(str(texto).split())[:400]
+    if not texto:
+        return "Escribe una pregunta."
+    ver = frame is not None and any(p in texto.lower() + " " for p in VER)
+    d = {"ahora mismo en la cámara": en_pantalla(info) if info else "no hay ninguna cámara ni video abierto"}
+    if not ver:
+        d.update({"en todo el día de hoy": datos_del_dia() or "sin eventos", "hora actual": time.strftime("%H:%M")})
+    return _generar(f"DATOS (exactos, contados por el sistema): {json.dumps(d, ensure_ascii=False)}\n\nPREGUNTA: {texto}\n\nContesta en 1 a 3 frases." +
+                    (" Para cantidades usa los DATOS; para cómo se ven las cosas usa la imagen." if ver else ""), _jpg(frame) if ver else None, 180)
 
 
 if __name__ == "__main__":
     print("Modelo local:", modelo())
-    print(resumir_eventos())
+    print(preguntar(" ".join(sys.argv[1:])) if sys.argv[1:] else resumir_eventos())

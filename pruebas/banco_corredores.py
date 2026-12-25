@@ -59,6 +59,11 @@ class ModeloCache:
         return [SimpleNamespace(boxes=caja, masks=None)]
 
 
+    def predict(self, img, **k):
+        """Para el seguidor en C++: solo las detecciones guardadas de este cuadro."""
+        return [SimpleNamespace(boxes=SimpleNamespace(data=torch.from_numpy(self.cache[self.clave])))]
+
+
 def secuencias():
     return sorted(os.listdir(BASE))
 

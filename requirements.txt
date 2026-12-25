@@ -12,5 +12,8 @@ pillow==13.0.0
 imageio-ffmpeg==0.8.2         # guardar videos en H.264
 qrcode==8.3.1                 # QR para conectar el celular
 requests==2.34.2
+onnxruntime==1.31.1            # detector en equipos sin tarjeta NVIDIA
+onnxslim==0.1.101
+onnx==1.20.1
 motmetrics==1.4.0             # pruebas (MOT16 / UA-DETRAC)
 yt-dlp==2026.12.12            # opcional: analizar YouTube en vivo

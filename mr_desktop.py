@@ -16,6 +16,8 @@ from datetime import datetime
 
 import cv2
 import numpy as np
+
+import reticula as RT
 from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontMetricsF, QIcon, QImage, QKeySequence, QLinearGradient,
                            QPainter, QPainterPath, QPen, QPixmap)
@@ -406,7 +408,7 @@ class FlujoServidor(QThread):
 # ============================ estilo en vivo ============================
 ESTILO_HUD = {"color_cuadro": "#D3D8DE", "grosor_esquina": 1.5, "largo_esquina": 0.16, "contorno": False, "relleno": 0,
               "brillo": False, "punto_familia": True, "ficha_color": "#D3D8DE", "ficha_texto": "#0B0E12",
-              "ficha_fondo": 150, "ficha_tam": 7, "segunda_linea_max": 3}
+              "ficha_fondo": 150, "ficha_tam": 7, "segunda_linea_max": 3, "reticula": "mr"}       # "mr" = retícula v1.9 (reticula.py); "clasica" = esquinas con ficha
 _ESTILO = {"t": 0.0, "mt": 0.0}
 
 
@@ -462,6 +464,11 @@ class Lienzo(QWidget):
             self.fps_ia = info.get("fps", 0.0)
         self.update()
 
+    def cuadro_limpio(self):
+        """El último cuadro sin instrumentos encima (para la IA local). None si no hay video."""
+        b = getattr(self, "_buf", None)
+        return None if b is None else b.copy()
+
     def limpiar(self):
         self.img, self.info, self._buf, self.fuente_txt = None, None, None, "SIN SEÑAL"
         self.update()
@@ -498,7 +505,9 @@ class Lienzo(QWidget):
             Y = lambda y: r.y() + y * e   # noqa: E731
             muchos = len(self.info["objetivos"]) > 6
             self._ocupadas = [(r.left(), r.top(), r.left() + 900, r.top() + 44)]   # barra de instrumentos
-            for o in sorted(self.info["objetivos"], key=lambda q: q["caja"][1]):
+            ver = sorted(self.info["objetivos"], key=lambda q: q["caja"][1])
+            self._nivel = RT.nivel_para(len(ver), getattr(self, "_nivel", None))
+            for o, o["detras"] in zip(ver, RT.atras([q["caja"] for q in ver])):
                 if o["id"] == self.info.get("lock") and self.info.get("lock_hud"):
                     continue
                 x1, y1, x2, y2 = self._suave(o["id"], o["caja"])
@@ -575,6 +584,14 @@ class Lienzo(QWidget):
             p.setPen(QPen(QColor(76, 144, 240) if vivo else QColor(240, 183, 38), 1.5, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin))
             p.drawRect(rc)
             p.restore()
+            return
+        if E.get("reticula", "mr") == "mr":
+            ahora, vistos = time.perf_counter(), self.__dict__.setdefault("_t0", {})
+            if len(vistos) > 800:
+                vistos.clear()
+            ent = min(1.0, (ahora - vistos.setdefault(o["id"], ahora)) / 0.26)
+            RT.dibujar_qt(p, (rc.left(), rc.top(), rc.right(), rc.bottom()), RT.color(o.get("clase")), o["id"], o.get("conf"), self._nivel,
+                          o.get("rumbo"), o.get("detras", False), entrada=1 - (1 - ent) ** 3, k=max(0.9, min(1.6, area.height() / 760)))
             return
         n_obj = len(self.info["objetivos"]) if self.info else 0
         if n_obj > MULTITUD and o["id"] != (self.info or {}).get("lock"):

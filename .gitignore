@@ -20,6 +20,12 @@ entrenamientos/
 *.onnx
 *.pt
 !modelos/mr_v18.pt
+*.pth
+!movil/app/modelos/*.onnx
+modelos/ia/
+ia_motor/
+v19/entreno/
+v19/pesos/
 modelos/activo.json
 v18/cache/
 .venv/
