@@ -81,7 +81,7 @@ QScrollBar:vertical {{ background: transparent; width: 8px; }} QScrollBar::handl
 class CentroMando(v1.Ventana):
     """Misma lógica que la v1 (fuentes, seguimiento, grabar, multipantalla, analizador); interfaz nueva."""
 
-    respondio = Signal(str)
+    respondio = Signal(str, bool)     # texto de la IA local y si contestó bien
 
     def __init__(self):
         QMainWindow.__init__(self)
@@ -249,7 +249,7 @@ class CentroMando(v1.Ventana):
             ih.addWidget(b)
         dv.addLayout(ih)
         self.respondio.connect(self._mostrar_ia)
-        self._ia_ocupada = False
+        self._ia_ocupada, self._enviada = False, None
         dv.addWidget(QLabel("08  ATAJOS", objectName="seccion"))
         at = QLabel("ESPACIO pausa · K lock · R grabar\nS captura · F pantalla completa")
         at.setStyleSheet(f"color:{T2};font:10px Consolas;line-height:150%")
@@ -300,7 +300,7 @@ class CentroMando(v1.Ventana):
                 lab.setText(str(int(round(v))))
         self._fase = (self._fase + 0.016) % 1.6
         a = 0.45 + 0.55 * abs(1 - self._fase / 0.8)
-        vivo = isinstance(self.trab, v1.Trabajador)
+        vivo = self._analizando()
         col = "232,52,60" if getattr(self, "escritor", None) else ("111,208,140" if vivo else "143,153,168")
         self.chip_vivo.setStyleSheet(f"color: rgba({col},{a:.2f});")
 
@@ -387,36 +387,49 @@ class CentroMando(v1.Ventana):
             return
         super().clic_lienzo(x, y)
 
+    def _analizando(self):
+        """¿Hay una cámara o video analizándose AHORA? Si la fuente se cortó, su hilo ya terminó aunque siga guardado en self.trab."""
+        return isinstance(self.trab, v1.Trabajador) and self.trab.isRunning()
+
     def preguntar_ia(self, que):
         """La IA local contesta en otro hilo: el video no se detiene."""
         texto = self.ia_pregunta.text().strip()
         if self._ia_ocupada or (que == "pregunta" and not texto):
             return
-        vivo = isinstance(self.trab, v1.Trabajador)
-        info, img = (self.ult_info if vivo else None), self.lienzo.cuadro_limpio() if vivo else None
+        activo = self.trab is not None and self.trab.isRunning()      # también un celular o cámara del servidor (sin conteo)
+        info, img = (self.ult_info, self.lienzo.cuadro_limpio()) if activo else (None, None)
         if que == "ver" and img is None:
             self.ia_texto.setPlainText("Abre una cámara o un video y vuelve a tocar «¿Qué ves?».")
             return
         self._ia_ocupada = True
-        for w in (*self.ia_botones, self.ia_pregunta):
+        self._enviada = texto if que == "pregunta" else None
+        for w in self.ia_botones:         # la caja se queda prendida: si se apaga, el foco brinca y lo que se teclea dispara atajos (R graba)
             w.setEnabled(False)
+        if self._enviada:
+            self.ia_pregunta.selectAll()  # lo siguiente que se escriba reemplaza la pregunta que ya se mandó
         self.ia_texto.setPlainText("Pensando… la primera vez tarda unos segundos en abrir.")
 
         def pensar():
+            bien = False
             try:
                 import ia_local as IA
-                r = IA.describir(img) if que == "ver" else IA.resumir_eventos() if que == "dia" else IA.preguntar(texto, info, img)
+                try:
+                    r = IA.describir(img) if que == "ver" else IA.resumir_eventos() if que == "dia" else IA.preguntar(texto, info, img)
+                    bien = True
+                except IA.IAFallo as e:
+                    r = str(e)
             except Exception as e:
                 r = f"La IA local falló: {e}"
-            self.respondio.emit(r)
+            self.respondio.emit(r, bien)
         threading.Thread(target=pensar, daemon=True).start()
 
-    def _mostrar_ia(self, r):
+    def _mostrar_ia(self, r, bien=True):
         self._ia_ocupada = False
-        for w in (*self.ia_botones, self.ia_pregunta):
+        for w in self.ia_botones:
             w.setEnabled(True)
         self.ia_texto.setPlainText(r)
-        self.ia_pregunta.clear()
+        if bien and self._enviada and self.ia_pregunta.text().strip() == self._enviada:
+            self.ia_pregunta.clear()      # solo la pregunta ya contestada: ni lo que se esté escribiendo ni una que falló
 
     def _marcar_pestana(self, nombre):
         for n, b in self.pestanas.items():
@@ -435,7 +448,8 @@ class CentroMando(v1.Ventana):
             self.chip_ia.setText(f"VIDEO {self._n_ia / dt:4.0f} FPS")
             self._t_ia, self._n_ia = time.time(), 0
         info = self.ult_info or {}
-        objs = info.get("objetivos", []) if isinstance(self.trab, v1.Trabajador) else []
+        vivo = self._analizando()
+        objs = info.get("objetivos", []) if vivo else []
         self.chip_obj.setText(f"OBJ {len(objs)}")
         cn = info.get("conteo") or {}
         cuenta = {"PER": 0, "VEH": 0, "ANI": 0, "ACT": 0, "AB": cn.get("ab", 0), "BA": cn.get("ba", 0)}
@@ -445,7 +459,6 @@ class CentroMando(v1.Ventana):
                 cuenta[f] += 1
             cuenta["ACT"] += 1 if o.get("activo") else 0
         self._kpi_meta = cuenta
-        vivo = isinstance(self.trab, v1.Trabajador)
         pre = getattr(self, "_precarga", "")
         self.chip_vivo.setText("● GRABANDO" if self.escritor else ("● ANALIZANDO" if vivo else
                                ("● CARGANDO IA" if pre == "cargando" else "● EN LÍNEA")))
@@ -478,7 +491,7 @@ def main():
                     import yt_dlp
                     with yt_dlp.YoutubeDL({"quiet": True, "format": "best[height<=1080]/best"}) as y:
                         info = y.extract_info(enlace, download=False)
-                    v.iniciar_local(info["url"], "YouTube · " + (info.get("title") or "en vivo")[:30])
+                    v.iniciar_local(info["url"], "YouTube · " + (info.get("title") or "en vivo")[:30], en_vivo=False)
                 except Exception as e:
                     v.estado.setText(f"No pude abrir YouTube: {e}")
             QTimer.singleShot(400, abrir_youtube)

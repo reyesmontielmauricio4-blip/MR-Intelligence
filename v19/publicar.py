@@ -48,8 +48,8 @@ v18/cache/
 .venv/
 __pycache__/
 """
-# correos, IP de la casa, rutas con el nombre de usuario, llaves y tokens
-MAL = re.compile(r"192\.168\.\d+\.\d+|C:[\\/]+Users[\\/]+\w+|/c/Users/\w+|[\w.]+@(?!v\d)[\w-]+\.(?:com|mx|edu)\b|gh[pousr]_\w{20,}|AKIA\w{16}|sk-\w{20,}|BEGIN (?:RSA |EC )?PRIVATE", re.I)
+# correos, IP de la casa, rutas con el nombre de usuario o a su OneDrive, llaves y tokens
+MAL = re.compile(r"192\.168\.\d+\.\d+|C:[\\/]+Users[\\/]+\w+|/c/Users/\w+|OneDrive\W+Documentos|[\w.]+@(?!v\d)[\w-]+\.(?:com|mx|edu)\b|gh[pousr]_\w{20,}|AKIA\w{16}|sk-\w{20,}|BEGIN (?:RSA |EC )?PRIVATE", re.I)
 def main():
     falta = [f for f in LISTA if not os.path.exists(os.path.join(A, f))]
     mal = []
@@ -63,7 +63,7 @@ def main():
         if f in falta: continue
         d = os.path.join(B, f); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copy2(os.path.join(A, f), d)
     open(os.path.join(B, '.gitignore'), 'w', encoding='utf-8', newline='\n').write(IGNORA)
-    quedan = {os.path.normcase(os.path.abspath(os.path.join(B, f))) for f in LISTA} | {os.path.normcase(os.path.join(B, '.gitignore'))}
+    quedan = {os.path.normcase(os.path.abspath(os.path.join(B, f))) for f in LISTA} | {os.path.normcase(os.path.join(B, x)) for x in ('.gitignore', '.gitattributes')}
     for r, ds, fs in os.walk(B):                      # lo que ya no está en la lista se quita: el repo es exactamente esta versión
         if '.git' in ds: ds.remove('.git')
         for f in fs:

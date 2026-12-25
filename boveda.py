@@ -12,6 +12,9 @@ Solo agrega lo nuevo (recuerda hasta dónde leyó). La app lo corre sola cada mi
   py -3 boveda.py               # sincronizar ahora
   py -3 boveda.py --resumen     # además escribir el resumen del día con la IA local
 Fotos de caras: NO se copian a la bóveda (está en OneDrive = nube) salvo con MR_BOVEDA_FOTOS=1.
+
+La bóveda viene apagada: se prende con la variable MR_BOVEDA o con {"boveda": "carpeta"} en app_datos/local.json (ajustes
+de esta PC, no se publica). Si la carpeta no existe no se escribe nada ni se crea.
 """
 import csv
 import json
@@ -22,8 +25,12 @@ from collections import Counter, defaultdict
 from datetime import date, datetime
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-BOVEDA = os.environ.get("MR_BOVEDA") or os.path.join(os.path.expanduser("~"), "OneDrive", "Documentos",
-                                                       "MR intelligence", "Mr intelligence")
+try:
+    with open(os.path.join(AQUI, "app_datos", "local.json"), encoding="utf-8-sig") as _f:
+        _LOCAL = json.load(_f)
+except (OSError, ValueError):
+    _LOCAL = {}
+BOVEDA = os.environ.get("MR_BOVEDA") or _LOCAL.get("boveda") or ""      # vacío = sin bóveda
 ESTADO = os.path.join(AQUI, "app_datos", "boveda_estado.json")
 BD = "80 Base de datos"          # carpeta de la bóveda donde escribe el rastreador
 FOTOS = os.environ.get("MR_BOVEDA_FOTOS") == "1"
@@ -165,19 +172,37 @@ def _inicio(estado):
               "\n## Buscar\n- Eventos de un día: carpeta `Eventos`\n- Una persona: carpeta `Caras` (o busca su nombre)\n")
 
 
+def _nota_resumen(dia, texto, autor):
+    _escribir(os.path.join(BOVEDA, BD, "Resumenes", f"{dia:%Y-%m-%d}.md"),
+              f"---\ntipo: resumen\nfecha: {dia:%Y-%m-%d}\n---\n# Resumen del {dia:%Y-%m-%d}\n\n{texto}\n\n"
+              f"{autor} · Eventos: [[80 Base de datos/Eventos/{dia:%Y-%m-%d}]] · Volver a [[Panel de vigilancia]]\n")
+
+
 def resumen_del_dia(dia=None):
+    """Resumen escrito por la IA local. Si la IA no pudo, deja subir IAFallo y no toca la nota que ya hubiera."""
     import ia_local
     dia = dia or date.today()
     texto = ia_local.resumir_eventos(dia)
-    _escribir(os.path.join(BOVEDA, BD, "Resumenes", f"{dia:%Y-%m-%d}.md"),
-              f"---\ntipo: resumen\nfecha: {dia:%Y-%m-%d}\n---\n# Resumen del {dia:%Y-%m-%d}\n\n{texto}\n\n"
-              f"Escrito por la IA local · Eventos: [[80 Base de datos/Eventos/{dia:%Y-%m-%d}]] · Volver a [[Panel de vigilancia]]\n")
+    if os.path.isdir(BOVEDA):         # sin bóveda solo se devuelve el texto: _escribir crearía la carpeta
+        _nota_resumen(dia, texto, "Escrito por la IA local")
     return texto
+
+
+def resumen_sin_ia(dia):
+    """Respaldo cuando la IA local no pudo en todo el rato: los datos contados del día, sin redacción. No pisa un resumen que ya exista."""
+    import ia_local
+    if not os.path.isdir(BOVEDA) or os.path.exists(os.path.join(BOVEDA, BD, "Resumenes", f"{dia:%Y-%m-%d}.md")):
+        return
+    lineas = []
+    for k, v in (ia_local.datos_del_dia(dia) or {"eventos": "ninguno"}).items():
+        v = ", ".join(f"{a}: {n}" for a, n in v.items()) or "nada" if isinstance(v, dict) else v
+        lineas.append(f"- {k[0].upper() + k[1:]}: {v}")
+    _nota_resumen(dia, "\n".join(lineas), "Datos contados por el programa (la IA local no pudo escribir el resumen)")
 
 
 def sincronizar():
     if not os.path.isdir(BOVEDA):
-        return f"No encuentro la bóveda en {BOVEDA}"
+        return f"No encuentro la bóveda en {BOVEDA}" if BOVEDA else "No hay bóveda puesta (MR_BOVEDA o app_datos/local.json)"
     estado = _leer_estado()
     if "csv" not in estado:   # primera vez: empezar desde ahora (lo de antes eran sobre todo pruebas automáticas)
         carpeta = os.path.join(AQUI, "registros")
@@ -198,4 +223,8 @@ def sincronizar():
 if __name__ == "__main__":
     print(sincronizar())
     if "--resumen" in sys.argv:
-        print(resumen_del_dia())
+        import ia_local
+        try:
+            print(resumen_del_dia())
+        except ia_local.IAFallo as e:
+            print(e)

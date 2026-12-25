@@ -2,8 +2,8 @@
 
 Se usa igual que un modelo de Ultralytics en lo que el motor necesita: .names, .predict(imagen, conf=, classes=) -> [resultado con .boxes].
 Con gráfica NVIDIA corre en TensorRT (.engine); en cualquier otro equipo, con ONNX Runtime (.onnx: DirectML, CUDA o procesador).
-A diferencia de YOLO no necesita quitar cajas repetidas (NMS): cada consulta del modelo busca un objeto distinto. Solo se unen las que ven
-el mismo coche como dos clases (coche y camión)."""
+A diferencia de YOLO no necesita quitar cajas repetidas (NMS): cada consulta del modelo busca un objeto distinto. Solo se unen las que se
+enciman casi por completo, como el mismo coche visto como coche y como camión (ver juntar)."""
 import os
 import re
 import threading
@@ -19,6 +19,10 @@ NOMBRES = ("person bicycle car motorcycle airplane bus train truck boat traffic_
            "knife spoon bowl banana apple sandwich orange broccoli carrot hot_dog pizza donut cake chair couch potted_plant bed dining_table toilet tv laptop mouse remote keyboard "
            "cell_phone microwave oven toaster sink refrigerator book clock vase scissors teddy_bear hair_drier toothbrush").split()
 ES_DFINE = re.compile(r"^mr_v(19|2\d)")
+# perillas para decidir en el banco con el modelo final; de fábrica todo queda como estaba
+UNO_A_UNO = os.environ.get("MR_UNO_A_UNO", "0") == "1"      # cada cuerpo completo reemplaza a UNA sola caja visible (la más parecida), no a todas las que se le parecen
+JUNTAR = 0.7                                                # dos cajas que se enciman más que esto son el mismo objeto
+JUNTAR_PER = float(os.environ.get("MR_JUNTAR_PER", JUNTAR))  # lo mismo entre dos personas: en multitud los cuerpos completos sí se enciman (probar 0.85 a 0.9)
 
 
 def es_mio(ruta):
@@ -55,9 +59,36 @@ def cuerpos(r, cerca=0.45, dentro=0.8):
         # mismo dueño: se parecen mucho, o la visible queda dentro, con ancho parecido y la cabeza a la misma altura
         alto = np.abs(a[:, None, 1] - b[None, :, 1]) < 0.12 * c[None, :, 3]
         ancho = v[:, None, 2] > 0.5 * c[None, :, 2]
-        v = v[~((iou > cerca) | ((i > dentro * av[:, None]) & alto & ancho)).any(1)]
+        suyo = np.where((iou > cerca) | ((i > dentro * av[:, None]) & alto & ancho), iou, 0)
+        if UNO_A_UNO:                                        # de la pareja más parecida a la menos
+            solo = np.zeros_like(suyo)
+            while suyo.max() > 0:
+                x, y = np.unravel_index(suyo.argmax(), suyo.shape)
+                solo[x, y], suyo[x], suyo[:, y] = suyo[x, y], 0, 0
+            suyo = solo
+        # el cuerpo se queda con la confianza más alta de las dos: con la floja del cuerpo, una persona bien vista no llegaba a aparecer
+        con = suyo.any(1)
+        np.maximum.at(c[:, 4], suyo[con].argmax(1), v[con, 4])
+        v = v[~con]
     r = np.concatenate([c, v, otros])
     return r[(-r[:, 4]).argsort()]
+
+
+def juntar(r, iou=JUNTAR):
+    """Quita cajas repetidas: entre dos personas con JUNTAR_PER y entre todo lo demás con iou. r: x1 y1 x2 y2, confianza, clase.
+    La usan el programa y el banco de pruebas, para que midan lo mismo."""
+    if JUNTAR_PER == iou:
+        return nucleo.juntar(r, iou)
+    r = np.array(r, np.float32).reshape(-1, 6)
+    r = r[(-r[:, 4]).argsort(kind="stable")]
+    i = np.clip(np.minimum(r[:, None, 2:4], r[None, :, 2:4]) - np.maximum(r[:, None, :2], r[None, :, :2]), 0, None).prod(2)
+    a, per = np.clip(r[:, 2:4] - r[:, :2], 0, None).prod(1), r[:, 5] == 0
+    repetida = i / np.maximum(a[:, None] + a - i, 1e-6) > np.where(per[:, None] & per, JUNTAR_PER, iou)
+    queda = np.ones(len(r), bool)
+    for k in range(len(r)):
+        if queda[k]:
+            queda[k + 1:] &= ~repetida[k, k + 1:]
+    return r[queda]
 
 
 class _Datos:
@@ -179,6 +210,6 @@ class DetectorMR:
         r[:, [0, 2]] = r[:, [0, 2]].clip(0, w)
         r[:, [1, 3]] = r[:, [1, 3]].clip(0, h)
         r = r[(r[:, 2] - r[:, 0] > 1) & (r[:, 3] - r[:, 1] > 1)]
-        return [_Resultado(nucleo.juntar(r, 0.7))]
+        return [_Resultado(juntar(r))]
 
     __call__ = predict

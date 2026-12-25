@@ -44,7 +44,7 @@ VERDE, CIAN, ROJO, AMBAR, BLANCO, GRIS = H.VERDE, H.CIAN, H.ROJO, H.AMBAR, H.BLA
 VLOCK = H.VERDE_LOCK     # el objetivo fijado va en un cuadro verde
 AMARILLO = NARANJA = AMBAR
 # seguidor: "bytetrack" (el nuestro, por defecto), "botsort", "botsort_reid" u "ocsort" (MR_SEGUIDOR para pruebas)
-# v1.9: "mr" = el seguidor en C++ (nucleo/), 40 veces más rápido y con las mismas respuestas; si no está compilado, bytetrack en Python
+# v1.9: "mr" = el seguidor en C++ (nucleo/), 40 veces más rápido y con las mismas respuestas; si no está compilado, bytetrack en Python (solo con modelos YOLO)
 SEGUIDOR = os.environ.get("MR_SEGUIDOR") or ("mr" if nucleo.disponible() else "bytetrack")
 TRACKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trackers",
                        {"botsort": "botsort_mr.yaml", "botsort_reid": "botsort_mr_reid.yaml"}.get(SEGUIDOR, "bytetrack_lock.yaml"))
@@ -221,6 +221,7 @@ class Pista:
         self.crece = 0.0
         self.energia = 0.0
         self.visto = 0.0
+        self.nacio = 0.0               # cuándo se vio por primera vez
         self.ya_activo_alguna_vez = False
         self._cambio_desde = None
         self.n_det = 0                 # cuántas veces la detectó YOLO
@@ -562,8 +563,12 @@ class CompensadorCamara:
 class Registro:
     def __init__(self, carpeta):
         os.makedirs(os.path.join(carpeta, "capturas"), exist_ok=True)
-        self.carpeta = carpeta
-        nombre = os.path.join(carpeta, f"eventos_{datetime.now():%Y-%m-%d}.csv")
+        self.carpeta, self.f = carpeta, None
+        self._abrir(datetime.now().date())
+
+    def _abrir(self, dia):
+        """Un archivo por día. evento() vuelve a llamar aquí si el programa sigue abierto después de medianoche."""
+        nombre = os.path.join(self.carpeta, f"eventos_{dia:%Y-%m-%d}.csv")
         if os.path.exists(nombre):   # archivo con formato viejo: se aparta para no mezclar columnas
             with open(nombre, encoding="utf-8") as f:
                 viejo = "especie" not in f.readline()
@@ -573,15 +578,24 @@ class Registro:
                 except OSError:   # otro programa lo tiene abierto: usar otro nombre
                     nombre = nombre[:-4] + "_v2.csv"
         nuevo = not os.path.exists(nombre)
-        self.f = open(nombre, "a", newline="", encoding="utf-8")
-        self.w = csv.writer(self.f)
+        f = open(nombre, "a", newline="", encoding="utf-8")
+        if self.f:
+            self.f.close()
+        self.f, self.w, self.dia = f, csv.writer(f), dia
         if nuevo:
             self.w.writerow(["hora", "id", "clase", "especie", "evento", "x", "y", "distancia_m"])
+            f.flush()      # si no, el motor siguiente ve el archivo vacío, cree que es del formato viejo y escribe aparte
 
     def evento(self, pista, evento, especie=None, frame=None):
+        ahora = datetime.now()
+        if ahora.date() != self.dia:
+            try:
+                self._abrir(ahora.date())
+            except OSError:      # otro programa tiene bloqueado el de hoy: se sigue en el anterior y se reintenta en el próximo evento
+                pass
         cx, cy = pista.centro()
         d = f"{pista.distancia:.1f}" if pista.distancia else ""
-        self.w.writerow([datetime.now().isoformat(timespec="seconds"), pista.id, pista.clase, especie or "",
+        self.w.writerow([ahora.isoformat(timespec="seconds"), pista.id, pista.clase, especie or "",
                          evento, int(cx), int(cy), d])
         self.f.flush()
         if frame is not None:
@@ -612,11 +626,22 @@ class Motor:
         ruta_propio = os.path.join(AQUI, MODELO_PROPIO)
         ruta, tam = (modelo, None) if modelo else ((ruta_propio, None) if os.path.exists(ruta_propio) else modelos_mr.modelo("preciso"))
         self.ruta_modelo = ruta
+        if detector_mr.es_mio(ruta) and (SEGUIDOR != "mr" or not nucleo.disponible()):   # D-FINE no trae .track(): fallaría en cada cuadro
+            raise RuntimeError(f"{os.path.basename(ruta)} solo funciona con el seguidor en C++. " + (
+                f"Quita MR_SEGUIDOR={SEGUIDOR} o usa un modelo YOLO." if nucleo.disponible() else
+                "Falta compilar el núcleo: py -3 nucleo/compilar.py (en Mac o Linux, python3; antes, pip install ziglang)."))
         self.modelo = _tomar_precargado(ruta) or detector_mr.abrir(ruta)
         self.nombres = dict(self.modelo.names)   # copia: .names se recalcula en cada acceso (lento)
         self.es_propio = list(self.nombres.values()) == CLASES
         self.filtro = None if self.es_propio else sorted(COCO_A_NUESTRA)
-        self.cls = (_tomar_precargado(MODELO_ESPECIE) or YOLO(MODELO_ESPECIE)) if especies else None
+        self.usar_reid = True       # (medido en MOT16: sin mejora; listo para activarse) re-enganche por apariencia (StrongSORT / AIC2018 / CMU): menos cambios de ID
+        self.cls = None
+        if especies:
+            try:
+                self.cls = _tomar_precargado(MODELO_ESPECIE) or YOLO(MODELO_ESPECIE)
+            except Exception as e:   # no está y no hay internet para bajarlo: se sigue sin raza/tipo y sin huellas (usan el mismo archivo)
+                print(f"(sin {MODELO_ESPECIE}: no se dirá la raza ni el tipo, ni se re-enganchará por apariencia: {e})")
+                self.usar_reid = False
         self.nombres_cls = dict(self.cls.names) if self.cls else {}
         self.conf, self.fov, self.auto_lock = conf, fov, auto_lock
         self.dispositivo = dispositivo
@@ -630,7 +655,6 @@ class Motor:
         self.escala_entrada = 1.0
         self.linea = None            # (x1, y1, x2, y2) en px del cuadro: línea de conteo de flujo (None = apagada)
         self.conteo = {"ab": 0, "ba": 0, "PER": 0, "VEH": 0, "ANI": 0, "OTR": 0}
-        self.usar_reid = True       # (medido en MOT16: sin mejora; listo para activarse) re-enganche por apariencia (StrongSORT / AIC2018 / CMU): menos cambios de ID
         self._huellas = None
         self._seg = None
         self._alias = {}             # id del seguidor -> id de la pista que continúa
@@ -743,10 +767,14 @@ class Motor:
         if self._huellas is None:
             try:
                 import reid as _reid
-                self._huellas, self._parecido = _reid.compartido(), _reid.parecido
-            except Exception:
-                # Si reid no está disponible, seguimos sin re-enganche por apariencia
-                self._huellas, self._parecido = None, None
+                h = _reid.compartido()
+                h.calcular(frame, [(0, 0, 32, 32)])      # aquí se carga la red: si falta, se sabe ahora y no en cada cuadro
+                self._huellas, self._parecido = h, _reid.parecido
+            except Exception as e:
+                # sin la red (yolo11m-cls.pt) o sin reid.py: se sigue sin re-enganche por apariencia
+                print(f"(re-enganche por apariencia apagado: {e})")
+                self.usar_reid = False
+                return detecciones
         h, w = frame.shape[:2]
         out, usados = [], set()
         nuevas = []
@@ -776,7 +804,7 @@ class Motor:
                     if not (0.6 < (cw * ch) / max(1.0, pw * ph) < 1.7):
                         continue
                     espera = t - p.visto
-                    px, py = self._prediccion(p, espera, p.off)
+                    px, py = self._prediccion(p, espera, p.off, p.id == self.lock)
                     if math.hypot(cx - px, cy - py) > max(pw, ph) * (0.7 + 1.5 * espera):
                         continue
                     sim = self._parecido(hv, p.huella)
@@ -846,7 +874,9 @@ class Motor:
                 g = (b[0] + X1, b[1] + Y1, b[2] + X1, b[3] + Y1)
                 ix = max(0, min(g[2], x2) - max(g[0], x1)) * max(0, min(g[3], y2) - max(g[1], y1))
                 u = (g[2] - g[0]) * (g[3] - g[1]) + (x2 - x1) * (y2 - y1) - ix
-                if ix / max(u, 1e-6) >= 0.4:
+                # a una persona medio tapada YOLO11x le marca solo lo visible, y nuestra caja es el cuerpo entero: vale si queda dentro
+                if ix / max(u, 1e-6) >= 0.4 or (p.clase == "persona" and g[2] - g[0] >= 0.5 * (x2 - x1)
+                                                and ix >= 0.8 * (g[2] - g[0]) * (g[3] - g[1])):
                     mejor = max(mejor, float(sc))
         p.t_verif = t
         p.v_intentos = getattr(p, "v_intentos", 0) + 1
@@ -909,6 +939,7 @@ class Motor:
             if abs(cxm - w / 2) > w or abs(cym - h / 2) > h:      # cambio de escena / resolución: no es una sacudida
                 mov, afin = (0.0, 0.0), None
         SR.poner_camara(mov, afin)
+        siluetas = None
         for p in self.pistas.values():
             p.mover_camara(afin)
         if SEGUIDOR == "ocsort":
@@ -926,7 +957,10 @@ class Motor:
                                       imgsz=self.imgsz or (960 if max(w, h) >= 1200 else 640))[0]
             if self._seg is None:
                 self._seg = nucleo.SeguidorMR(**{**modelos_mr.ajustes(self.ruta_modelo), **AJUSTES_SEG})
+            mascaras = getattr(res, "masks", None)      # solo con un modelo -seg
             res = nucleo.Resultado(self._seg.paso(res.boxes.data.cpu().numpy(), afin if afin is not None else [1, 0, mov[0], 0, 1, mov[1]] if mov != (0.0, 0.0) else None))
+            if mascaras is not None:
+                siluetas = [mascaras.xy[int(i)] for i in res.boxes.idx.numpy()]      # el seguidor dice de qué detección salió cada pista
         else:
             extra = {"tile": self.mosaico, "tile_overlap": 0.2} if self.mosaico and max(w, h) > self.mosaico else {}
             res = self.modelo.track(frame_ia, persist=True, **extra, conf=min(self.conf, CONF_DETECTOR), classes=self.filtro,
@@ -935,7 +969,8 @@ class Motor:
                                 quantize=(16 if self.medio and not self.ruta_modelo.endswith(".engine") else None), imgsz=self.imgsz or (960 if max(w, h) >= 1200 else 640))[0]
         detecciones = []
         if res.boxes is not None and res.boxes.id is not None and len(res.boxes):
-            siluetas = res.masks.xy if res.masks is not None else [None] * len(res.boxes)
+            if siluetas is None:
+                siluetas = res.masks.xy if res.masks is not None else [None] * len(res.boxes)
             for caja, cls, tid, sil, cf in zip(res.boxes.xyxy.cpu().numpy(), res.boxes.cls.cpu().numpy().astype(int),
                                                res.boxes.id.cpu().numpy().astype(int), siluetas,
                                                res.boxes.conf.cpu().numpy()):
@@ -944,13 +979,13 @@ class Motor:
                     continue
                 minimo = (CONF_NUEVA_PERSONA_NOCHE if getattr(self, "noche", False) else CONF_NUEVA_PERSONA) \
                     if nombre == "persona" else self.conf
-                if int(tid) not in self.pistas and float(cf) < minimo:
+                if self._alias.get(int(tid), int(tid)) not in self.pistas and float(cf) < minimo:
                     continue   # una pista nueva necesita una detección segura
                 detecciones.append((int(tid), nombre, caja, sil, float(cf)))
         detecciones = quitar_partes(detecciones)
         SR.poner_camara()
         self._cajas_prev = [d[2] for d in detecciones]
-        if self.usar_reid:
+        if self.usar_reid and detecciones:
             detecciones = self._reenganchar(frame, detecciones, t, offset)
 
         ids_visibles = set()
@@ -959,6 +994,7 @@ class Motor:
             nueva = p is None
             if nueva:
                 p = self.pistas[tid] = Pista(tid, nombre)
+                p.nacio = t
             antes = p.activo
             offset = p.off                 # v1.8: lo que se ha movido la cámara EN EL LUGAR de este objeto
             p.actualizar(t, caja, offset, self.comp.energia(caja), sil, cf)
@@ -1133,7 +1169,9 @@ class Motor:
                     self._evento(p, "perdido")
                 espera = t - self.perdido_desde
                 pos_pred = self._prediccion(p, t - p.visto, p.off)
-                q = self._buscar_reenganche(p, visibles, pos_pred, espera, frame)
+                # solo alguien visto en este cuadro y que apareció al perderlo: un vecino que ya estaba ahí no es el objetivo
+                nuevos = [q for q in visibles if q.id in ids_visibles and q.nacio >= self.perdido_desde]
+                q = self._buscar_reenganche(p, nuevos, pos_pred, espera, frame)
                 if q is None and espera <= VISUAL_MAX_SEG and self._seguir_visual(frame, p, pos_pred, t, p.off):
                     ids_visibles.add(p.id)       # YOLO no lo vio (desenfoque, muy rápido): lo sigue la imagen
                     pos_pred = p.centro()
@@ -1258,10 +1296,11 @@ class Motor:
         return AMBAR if p.clase in SERES_VIVOS else CIAN
 
     @staticmethod
-    def _prediccion(p, espera, offset):
+    def _prediccion(p, espera, offset, usar_mira=True):
         """Dónde debería estar el objetivo perdido: última posición en el mundo + velocidad
-        (frenada con el tiempo) + movimiento actual de la cámara."""
-        if p.rastro_mira:
+        (frenada con el tiempo) + movimiento actual de la cámara.
+        usar_mira: solo para el fijado; al soltar el lock, el rastro de la mira se queda donde se soltó."""
+        if usar_mira and p.rastro_mira:
             _, wx, wy = p.rastro_mira[-1]
         else:
             _, wx, wy, _ = p.puntos[-1] if p.puntos else (0, *p.centro(), 0)
@@ -1345,6 +1384,7 @@ class Motor:
         """El objetivo re-enganchado hereda la mira, la huella y el rastro: la mira se desliza
         en lugar de saltar."""
         q.f_mira, q.f_gate = p.f_mira, p.f_gate
+        p.f_mira, p.f_gate = H.FiltroEuro(1.2, 0.015), H.FiltroEuro(1.0, 0.012)      # compartidos, la cámara los corría dos veces por cuadro
         q.mira, q.gate = p.mira, p.gate
         q.firma = p.firma
         dx, dy = p.off[0] - q.off[0], p.off[1] - q.off[1]      # cada pista tiene su propio origen

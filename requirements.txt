@@ -1,5 +1,5 @@
-# MR Intelligence: dependencias (probado en Windows 11 con Python 3.12)
-# torch y torchvision se instalan aparte (instalar.cmd elige CUDA o procesador)
+# MR Intelligence: dependencias (probado en Windows 11 con Python 3.12; sirven 3.12 a 3.14 de 64 bits)
+# torch y torchvision se instalan aparte (instalar.cmd elige CUDA 12.8, CUDA 12.6 o procesador)
 ultralytics==8.4.245
 opencv-python==5.1.0.95
 numpy==2.5.4
@@ -15,5 +15,6 @@ requests==2.34.2
 onnxruntime==1.31.1            # detector en equipos sin tarjeta NVIDIA
 onnxslim==0.1.101
 onnx==1.20.1
+ziglang==0.17.1; sys_platform != "win32"   # Mac y Linux: compila nucleo/ (en Windows ya viene compilado)
 motmetrics==1.4.0             # pruebas (MOT16 / UA-DETRAC)
 yt-dlp==2026.12.12            # opcional: analizar YouTube en vivo

@@ -1,6 +1,8 @@
 """La caja que de verdad VE el usuario en la app de PC (no la del motor): la IA va atrasada unos cuadros y la app proyecta y
 suaviza. Mide cuánto se despega del objeto y cuánto tiembla, con distintos ajustes, sin GPU ni ventana.
 Uso: py -3 pruebas/banco_dibujo.py cache            (usa las detecciones guardadas por banco_v18.py grabar)
+Lo que da el motor se guarda en {cache}_motor.pkl y se rehace solo si cambió algo: el código, el núcleo, las variables MR_* o las detecciones.
+Cada línea termina con la huella del motor, sin contar las detecciones: dos modelos solo se comparan si la tienen igual.
 Salida por ajuste: hitbox = IoU medio de lo dibujado; floja = % con IoU < 0.6; despegue p90 = % del tamaño; temblor p90 en px."""
 import os, pickle, sys
 CACHE_N = os.environ.setdefault('MR_CACHE_DIBUJO', sys.argv[1]); sys.argv = ['x', 'medir']
@@ -27,6 +29,20 @@ def motor_seq(a):
     return conj, fams, n, r, [gt(i)[:3] for i in range(n)], cam
 
 
+def del_motor(p, tareas):
+    """(resultados del motor para estas detecciones, huella del motor). Los guardados solo valen si son del mismo motor y las mismas detecciones:
+    si no, se compararían dos seguidores y no dos modelos."""
+    codigo = ('mr_desktop.py', 'pruebas/banco_dibujo.py'); con = B.huella(*codigo, *(f'{B.CACHE}/{CACHE_N}_{c}.npz' for c in sorted({t[0] for t in tareas}))); d = None
+    if os.path.exists(p):
+        with open(p, 'rb') as a: d = pickle.load(a)
+    if not isinstance(d, dict) or d['con'] != con:            # los de antes eran una lista, sin huella
+        from concurrent.futures import ProcessPoolExecutor
+        with ProcessPoolExecutor(int(os.environ.get('MR_PROC', '3'))) as e: d = dict(con=con, sec=list(e.map(motor_seq, tareas)))
+        with open(p + '.tmp', 'wb') as a: pickle.dump(d, a)
+        os.replace(p + '.tmp', p)
+    return d['sec'], B.huella(*codigo)
+
+
 def probar(sec, D, **k):
     for a, v in k.items(): setattr(D, a, v)
     ius, des, tem = [], [], []
@@ -51,15 +67,12 @@ def probar(sec, D, **k):
 
 
 if __name__ == '__main__':
-    from concurrent.futures import ProcessPoolExecutor
     t = [(c, f.__name__, s) for c in ('camaras', 'personas', 'dron') for f, s in B.secuencias(c)]; p = f'{B.CACHE}/{CACHE_N}_motor.pkl'
-    if not os.path.exists(p):
-        with ProcessPoolExecutor(3) as e: pickle.dump(list(e.map(motor_seq, t)), open(p, 'wb'))
-    sec = pickle.load(open(p, 'rb'))
+    sec, con = del_motor(p, t)
     import mr_desktop as D
     antes = dict(CAMARA_APP=False, INERCIA_CAJA=True, ACEL_CAJA=0.45, SEGUIR_CAJA=0.12, DESPEGUE_CAJA=0.015, ALFA_CAJA=0.5, BETA_CAJA=0.2)
     ahora = {k: getattr(D, k) for k in antes}
     for nom, k in (('app antes de la 1.8', antes), ('app 1.8', ahora)):
         for c in ('camaras', 'personas', 'dron'):
-            t = f'>> {CACHE_N} {c:8s} {nom:20s} ' + probar([x for x in sec if x[0] == c], D, **k); print(t, flush=True)
+            t = f'>> {CACHE_N} {c:8s} {nom:20s} ' + probar([x for x in sec if x[0] == c], D, **k) + f' · motor {con}'; print(t, flush=True)
             open(os.path.join(B.AQUI, 'v18', 'banco.txt'), 'a', encoding='utf-8').write(t + chr(10))

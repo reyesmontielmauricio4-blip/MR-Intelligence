@@ -2,12 +2,13 @@
   py -3 movil/crear_apk.py  ->  movil/descargas/MR-Intelligence.apk
 Usa android_sdk/ (build-tools 34 + plataforma 34) y el JDK. La firma vive solo en app_datos/ y nunca se publica.
 No lleva ninguna dirección, clave ni dato de esta PC (el APK privado que se conecta a la PC es crear_apk.py)."""
-import glob, os, shutil, sys, zipfile
+import glob, os, re, shutil, sys, zipfile
 AQUI = os.path.dirname(os.path.abspath(__file__)); RAIZ = os.path.dirname(AQUI); sys.path.insert(0, RAIZ)
 import cv2
 from crear_apk import ANDROID_JAR, BT, JDK, ejecutar
 PAQ, T, SAL = "com.mrtechnology.movil", os.path.join(RAIZ, "android_app_movil"), os.path.join(AQUI, "descargas", "MR-Intelligence.apk")
-VERSION, NUM = "1.9.0", int(os.environ.get("MR_NUM", "190"))
+VERSION = re.search(r'VERSION = "([\d.]+)"', open(os.path.join(AQUI, "app", "mr.js"), encoding="utf-8").read()).group(1)      # la misma de la app: 1.9.4 -> 10904
+NUM = int(os.environ.get("MR_NUM") or sum(int(n) * p for n, p in zip(VERSION.split("."), (10000, 100, 1))))
 JAVA = '''package com.mrtechnology.movil;
 import android.Manifest; import android.app.Activity; import android.content.*; import android.content.pm.PackageManager; import android.net.Uri; import android.os.*; import android.provider.MediaStore; import android.util.Base64; import android.view.*; import android.webkit.*;
 import java.io.*; import java.util.*;
@@ -41,6 +42,11 @@ public class Principal extends Activity {
             if ("blob".equals(u.getScheme()) || "data".equals(u.getScheme())) return null;
             return new WebResourceResponse("text/plain", "utf-8", 404, "No", h, new ByteArrayInputStream(new byte[0]));      // nada sale a internet
         }
+        static long caida = -60000;
+        /** Si el teléfono cierra la página por falta de memoria, se abre otra vez en lugar de cerrar la app (mr.js ve la caída y usa el procesador). Si vuelve a pasar enseguida, se cierra para no quedarse dando vueltas. */
+        @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+            ViewGroup g = (ViewGroup) v.getParent(); if (g != null) g.removeView(v); v.destroy(); long t = SystemClock.elapsedRealtime(), antes = caida; caida = t; if (t - antes < 20000) a.finish(); else a.recreate(); return true;
+        }
         @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest q) { return !"mr.app".equals(q.getUrl().getHost()); }
     }
     static class Cromo extends WebChromeClient {
@@ -55,15 +61,20 @@ public class Principal extends Activity {
             try { a.startActivityForResult(i, 2); return true; } catch (ActivityNotFoundException e) { a.archivo = null; return false; }
         }
     }
-    /** Guarda en Películas o Descargas lo que graba la página (llega en pedazos). */
+    /** Lo que la página le pide a Android: guardar en Películas o Descargas lo que graba (llega en pedazos) y recordar si estaba usando la gráfica. */
     static class Puente {
         final Principal a; Puente(Principal p) { a = p; }
+        /** ¿La página estaba usando la gráfica cuando se cerró? commit() lo escribe en el disco al momento. */
+        @JavascriptInterface public void ponViva(boolean v) { a.getSharedPreferences("mr", 0).edit().putBoolean("viva", v).commit(); }
+        @JavascriptInterface public boolean quedoViva() { return a.getSharedPreferences("mr", 0).getBoolean("viva", false); }
         @JavascriptInterface public boolean empezar(String n, String t) {
             try { boolean v = t.startsWith("video/"); ContentValues c = new ContentValues(); c.put(MediaStore.MediaColumns.DISPLAY_NAME, n); c.put(MediaStore.MediaColumns.MIME_TYPE, t); c.put(MediaStore.MediaColumns.RELATIVE_PATH, (v ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_DOWNLOADS) + "/MR Intelligence");
                 Uri u = a.getContentResolver().insert(v ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Downloads.EXTERNAL_CONTENT_URI, c); a.uris.put(n, u); a.abiertos.put(n, a.getContentResolver().openOutputStream(u)); return true; } catch (Exception e) { return false; }
         }
         @JavascriptInterface public boolean parte(String n, String b64) { try { a.abiertos.get(n).write(Base64.decode(b64, Base64.DEFAULT)); return true; } catch (Exception e) { return false; } }
-        @JavascriptInterface public boolean terminar(String n) { try { a.abiertos.remove(n).close(); return true; } catch (Exception e) { return false; } }
+        @JavascriptInterface public boolean terminar(String n) { try { a.abiertos.remove(n).close(); a.uris.remove(n); return true; } catch (Exception e) { return false; } }
+        /** No se pudo guardar completo: quita el pedazo para no dejar un video roto ni ocupar espacio. */
+        @JavascriptInterface public void tirar(String n) { try { a.abiertos.remove(n).close(); } catch (Exception e) { } try { a.getContentResolver().delete(a.uris.remove(n), null, null); } catch (Exception e) { } }
     }
     @Override protected void onActivityResult(int c, int r, Intent d) { super.onActivityResult(c, r, d); if (c == 2 && archivo != null) { archivo.onReceiveValue(r == RESULT_OK && d != null && d.getData() != null ? new Uri[] { d.getData() } : null); archivo = null; } }
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] g) { if (pendiente != null) { if (g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) pendiente.grant(new String[] { PermissionRequest.RESOURCE_VIDEO_CAPTURE }); else pendiente.deny(); pendiente = null; } }

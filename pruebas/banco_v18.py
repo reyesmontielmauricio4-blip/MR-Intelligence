@@ -5,7 +5,7 @@ esas detecciones, así cada cambio del seguidor o de la caja se mide en ~1 minut
 
 Conjuntos (respuestas hechas por personas):
   personas   MOT16, 7 videos de calle (4 con la cámara en movimiento)
-  camaras    UA-DETRAC, 8 cámaras de tráfico
+  camaras    UA-DETRAC, 8 cámaras de tráfico. No etiqueta motos ni bicicletas: las que ve el motor no cuentan, ni bien ni mal
   dron       12 vuelos simulados sobre fotos reales de dron (VisDrone val): la "cámara" avanza, gira, hace zoom y vibra.
              Nada se mueve de verdad en la foto, así que todo objeto marcado ACTIVO o con velocidad es un error medible.
 
@@ -16,7 +16,9 @@ Mide:
 
 Uso:
   py -3 pruebas/banco_v18.py grabar modelos/mr_v17_1280.engine v17        (GPU)
+  py -3 pruebas/banco_v18.py grabar modelos/mr_v19_1280x736.engine v19    (GPU; también sus pesos: dfine:x:1280x736:franja:ruta.pth)
   py -3 pruebas/banco_v18.py medir v17 "etiqueta" [personas,camaras,dron]  (CPU; acepta las variables MR_*)
+Cada línea termina con la huella del motor (código, reglas del banco y variables MR_*): dos modelos solo se comparan si la tienen igual.
 """
 import glob
 import os
@@ -38,6 +40,25 @@ CACHE = os.path.join(AQUI, "v18", "cache")
 MAX_MOT, MAX_DETRAC, MAX_DRON = 450, 250, 75
 DISTRACTORES = (2, 7, 8, 12)                         # MOT16: gente en vehículos, estática, distractor, reflejo
 VIS_FAM = {1: "PER", 2: "PER", 3: "VEH", 4: "VEH", 5: "VEH", 6: "VEH", 9: "VEH", 10: "VEH"}
+
+
+def huella(*mas):
+    """Con qué se midió: el motor, el núcleo en C++, este banco, los archivos de mas y las variables MR_* que cambian el resultado."""
+    import hashlib
+    h = hashlib.sha1()
+    for f in ("rastreador.py", "seguidor_rapido.py", "hud.py", "modelos_mr.py", "clases.py", "nucleo/__init__.py", "nucleo/mr_seguidor.dll", "nucleo/mr_seguidor.so", "nucleo/mr_seguidor.dylib",
+              "pruebas/banco_v18.py", "pruebas/banco_corredores.py", "pruebas/detrac.py", *mas):          # hud.py: ahí están los filtros que suavizan las cajas
+        ruta = next((r for d in (os.environ.get("MR_CODIGO", AQUI), AQUI) if os.path.exists(r := os.path.join(d, f))), None)
+        if ruta:
+            with open(ruta, "rb") as a:
+                h.update(a.read())
+    h.update(repr(sorted((k, v) for k, v in os.environ.items() if k.startswith("MR_") and k not in ("MR_PROC", "MR_DATOS", "MR_CODIGO", "MR_CACHE_DIBUJO"))).encode())
+    return h.hexdigest()[:6]
+
+
+def cuentan(conj, objetivos):
+    """Los objetivos que se pueden juzgar: UA-DETRAC no etiquetó motos ni bicicletas, así que cobrarlas castigaba al modelo que mejor las ve."""
+    return [o for o in objetivos if conj != "camaras" or o["clase"] not in ("moto", "bicicleta")]
 
 
 def iou(a, b):
@@ -117,7 +138,8 @@ def dron(nom):
 
 
 def mundo(nom):
-    """v1.9: vuelos por ciudades 3D (v19/mundo/mundo.py). Hay profundidad, cosas que se tapan y objetos que sí se mueven, con respuesta exacta."""
+    """v1.9: vuelos por ciudades 3D (v19/mundo/mundo.py). Hay profundidad, cosas que se tapan y objetos que sí se mueven, con respuesta exacta.
+    Sirve para el seguidor, NO para decidir entre detectores: la v1.9 entrenó con fotos de este mismo generador y la v1.8 no."""
     d = f"{DATOS}/v19/videos/{nom}"
     g = np.loadtxt(d + "/gt.csv", delimiter=",", ndmin=2); imgs = sorted(glob.glob(d + "/img1/*.jpg"))
 
@@ -144,26 +166,18 @@ def secuencias(conj):
 def grabar(modelo, nombre, conjuntos):
     from ultralytics import YOLO
     from clases import COCO_A_NUESTRA
+    from detector_mr import es_mio
     os.makedirs(CACHE, exist_ok=True)
-    if modelo.startswith("dfine:") or "&" in modelo:
+    if es_mio(modelo) or modelo.startswith("dfine:") or "&" in modelo:       # D-FINE: por el mismo código de la app (confianza, cuerpos y repetidas) y a su tamaño
         sys.path.insert(0, os.path.join(AQUI, "v19"))
-        from juez import abrir
-        from nucleo import juntar
-        from detector_mr import cuerpos
-
-        def a_cuerpos(r):
-            t = r[:, 2:4] - r[:, :2]; r = cuerpos(np.c_[(r[:, :2] + r[:, 2:4]) / 2, t, r[:, 4:]])
-            return np.c_[r[:, :2] - r[:, 2:4] / 2, r[:, :2] + r[:, 2:4] / 2, r[:, 4:]]
-        f_ = abrir(modelo, "dron"); quiero = sorted(COCO_A_NUESTRA)
+        from juez import como_app
+        ver = como_app(modelo)
         for conj in conjuntos:
             c, t0 = {}, time.time()
             for f, s in secuencias(conj):
                 _, n, cuadro, _, _ = f(s)
-                for i in range(0, n, 4):
-                    k = list(range(i, min(n, i + 4)))
-                    for j, r in zip(k, f_([cuadro(j) for j in k])):
-                        r = a_cuerpos(r)
-                        c[f"{s}/{j}"] = juntar(r[(r[:, 4] >= 0.10) & np.isin(r[:, 5], quiero)].astype(np.float32), 0.7)
+                for i in range(n):
+                    c[f"{s}/{i}"] = ver(cuadro(i)).astype(np.float32)
             np.savez_compressed(f"{CACHE}/{nombre}_{conj}.npz", **c)
             print(f"{nombre} {conj}: {len(c)} cuadros, {time.time() - t0:.0f} s", flush=True)
         return
@@ -203,7 +217,7 @@ def correr(arg):
         if juez is not None:                              # si YOLO11x (conf >= 0.5) también lo ve, no es error: no cuenta
             jz = juez[f"{s}/{i}"]; jz = jz[(jz[:, 4] >= 0.5) & np.isin(jz[:, 5], (1, 2, 3, 5, 7))][:, :4]
         for k in fams:
-            obj = [o for o in info["objetivos"] if o["familia"] == k]
+            obj = [o for o in cuentan(conj, info["objetivos"]) if o["familia"] == k]
             q = [j for j, x in enumerate(fam) if x == k]
             g = np.asarray(cajas)[q].reshape(-1, 4); h = np.array([o["caja"] for o in obj], float).reshape(-1, 4)
             u = iou(g, h)
@@ -244,13 +258,13 @@ def correr(arg):
 
 def medir(nombre, etiqueta, conjuntos):
     from concurrent.futures import ProcessPoolExecutor
-    tareas = [(c, f.__name__, s, nombre) for c in conjuntos for f, s in secuencias(c)]
+    tareas = [(c, f.__name__, s, nombre) for c in conjuntos for f, s in secuencias(c)]; con = huella()
     with ProcessPoolExecutor(int(os.environ.get("MR_PROC", "3"))) as e:
         res = list(e.map(correr, tareas))
     for c in conjuntos:
         x = [r for r in res if r[0] == c]; o, fn, fp, sw, tp, ifp, ifn = sum(r[2] for r in x)
         p = np.array(sum((r[3] for r in x), []))
-        t = (f">> {nombre} · {etiqueta} · {c}: MOTA {100 * (1 - (fn + fp + sw) / o):.1f} · IDF1 {200 * tp / (2 * tp + ifp + ifn):.1f} · cambios {int(sw)} · "
+        t = (f">> {nombre} · {etiqueta} · {c}{' (sin motos ni bicis)' if c == 'camaras' else ''}: MOTA {100 * (1 - (fn + fp + sw) / o):.1f} · IDF1 {200 * tp / (2 * tp + ifp + ifn):.1f} · cambios {int(sw)} · "
              f"encuentra {100 * (1 - fn / o):.1f} · precisión {100 * (o - fn) / max(1, o - fn + fp):.1f} · hitbox {p.mean():.3f} · floja {100 * (p < .6).mean():.1f} % · "
              f"temblor p90 {np.percentile(sum((r[8] for r in x), []), 90):.1f} %")
         if c == "dron":
@@ -258,7 +272,7 @@ def medir(nombre, etiqueta, conjuntos):
             t += f" · falsos activos {100 * a.mean():.1f} % · km/h falsos {np.median(k):.1f} (p90 {np.percentile(k, 90):.0f})"
         elif c == "mundo":
             t += f" · acierta quién se mueve {100 * np.mean(sum((r[4] for r in x), [])):.1f} %"
-        t += f" · {1000 * sum(r[6] for r in x) / sum(r[7] for r in x):.1f} ms CPU"
+        t += f" · {1000 * sum(r[6] for r in x) / sum(r[7] for r in x):.1f} ms CPU · motor {con}"
         print(t, flush=True)
         with open(os.path.join(AQUI, "v18", "banco.txt"), "a", encoding="utf-8") as fo:
             fo.write(t + "\n")

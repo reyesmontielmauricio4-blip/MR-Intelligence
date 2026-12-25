@@ -13,8 +13,10 @@ seguro": es normal, es tu propia PC) y una clave nueva cada vez que se abre la a
 import csv
 import datetime as dt
 import ipaddress
+import json
 import os
 import queue
+import re
 import secrets
 import socket
 import sys
@@ -34,7 +36,14 @@ DATOS = os.path.join(AQUI, "app_datos")
 SUBIDAS = os.path.join(DATOS, "subidas")
 RESULTADOS = os.path.join(DATOS, "resultados")
 GRABACIONES = os.path.join(DATOS, "grabaciones")
+try:
+    with open(os.path.join(DATOS, "local.json"), encoding="utf-8-sig") as _f:      # ajustes de esta PC; no se publica
+        _LOCAL = json.load(_f)
+except (OSError, ValueError):
+    _LOCAL = {}
 USAR_CARAS = os.environ.get("MR_SIN_CARAS") != "1"   # las pruebas automáticas no llenan la base de caras
+# guardar cuadros sin marcas de lo que ve la cámara, para entrenar: apagado si no se pide (las pruebas automáticas nunca guardan)
+GUARDAR_CUADROS = USAR_CARAS and os.environ.get("MR_GUARDAR_CUADROS", "1" if _LOCAL.get("guardar_cuadros") is True else "0") == "1"
 FPS_GRAB = 60              # las grabaciones en vivo se guardan en 1080p a 60 cuadros por segundo
 CERTS = os.path.join(AQUI, "certs")
 PUERTO = int(os.environ.get("MR_PUERTO", "8443"))
@@ -231,8 +240,9 @@ def trabajador():
                 # espera (así el en vivo no pierde fps) y sigue solo en cuanto se apaga la cámara
                 while any(time.time() - v.get("ult", 0) < 0.4 for v in list(vivos.values())):
                     time.sleep(0.03)
+            # un video subido no es vigilancia de hoy: no entra a los eventos del día ni a la base de caras
             tr["resumen"] = R.procesar_video(tr["entrada"], crudo, progreso=progreso, ceder=ceder,
-                                             auto_lock=tr["auto_lock"], registro=True, caras=USAR_CARAS)
+                                             auto_lock=tr["auto_lock"], registro=False, caras=False)
             os.replace(crudo, os.path.join(RESULTADOS, f"{tid}.mp4"))   # ya sale en H.264 de buena calidad
             tr["estado"], tr["progreso"] = "listo", 100
         except Exception as e:  # el error se le muestra al usuario en la app
@@ -401,7 +411,7 @@ def _al_cuadro_camara(cam, frame, res):
     hay = bool(info["objetivos"])
     if ahora - v.get("ult_guardado", 0) >= (GUARDAR_CADA if hay else 10.0):
         v["ult_guardado"] = ahora
-        if USAR_CARAS:
+        if GUARDAR_CUADROS:
             HILO_DISCO.submit(guardar_para_entrenar, peq.copy(), "cam" + cam.nombre[:8], hay)
 
 
@@ -535,7 +545,7 @@ def cuadro():
     hay = bool(info["objetivos"])
     if time.time() - v.get("ult_guardado", 0) >= (GUARDAR_CADA if hay else 10.0):
         v["ult_guardado"] = time.time()
-        if USAR_CARAS:      # (las pruebas automáticas no guardan)
+        if GUARDAR_CUADROS:
             HILO_DISCO.submit(guardar_para_entrenar, frame.copy(), sid, hay)
     if solo_datos:
         info["rec"] = rec
@@ -740,7 +750,10 @@ def monitor_mjpg():
 @app.post("/ia/resumen")
 def ia_resumen():
     import ia_local
-    return jsonify(texto=ia_local.resumir_eventos())
+    try:
+        return jsonify(texto=ia_local.resumir_eventos())
+    except ia_local.IAFallo as e:
+        return jsonify(texto=str(e))
 
 
 @app.post("/ia/describir")
@@ -749,7 +762,10 @@ def ia_describir():
     v = vivos.get(request.cookies.get("sesion") or "x")
     if not v or v.get("ult_frame") is None:
         return jsonify(texto="Primero enciende la cámara en vivo.")
-    return jsonify(texto=ia_local.describir(v["ult_frame"].copy()))
+    try:
+        return jsonify(texto=ia_local.describir(v["ult_frame"].copy()))
+    except ia_local.IAFallo as e:
+        return jsonify(texto=str(e))
 
 
 # ---------------- instalar como app (PWA) ----------------
@@ -812,13 +828,15 @@ def _icono(lado):
     return cv2.imencode(".png", img)[1].tobytes()
 
 
+APK = os.path.join(DATOS, "MR-Intelligence.apk")
+
+
 @app.get("/descargar/MR-Intelligence.apk")
 def descargar_apk():
-    """La app de Android (APK propio, sin Chrome). Se crea con crear_apk.py."""
-    ruta = os.path.join(AQUI, "app_datos", "MR-Intelligence.apk")
-    if not os.path.exists(ruta):
+    """La app de Android (APK propio, sin Chrome). Se crea con crear_apk.py. Si no existe, la página no la ofrece (ver inicio)."""
+    if not os.path.exists(APK):
         abort(404)
-    return send_file(ruta, mimetype="application/vnd.android.package-archive", download_name="MR-Intelligence.apk")
+    return send_file(APK, mimetype="application/vnd.android.package-archive", download_name="MR-Intelligence.apk")
 
 
 @app.get("/certificado.crt")
@@ -1035,9 +1053,9 @@ sessionStorage.setItem('mr_ent','1')}catch(e){}setTimeout(q,4100)})()</script>
   <li>Ajustes → General → Información → <b>Confianza de certificados</b> → activa "MR Technology".</li>
   <li>Abre esta página en <b>Safari</b> → botón <b>Compartir</b> → <b>Agregar a inicio</b>.</li></ol>
   <a class="btn" style="display:block;text-align:center;text-decoration:none" href="/certificado.crt">Instalar certificado</a></div>
-  <div class="caja" style="border-color:rgba(60,255,80,.35)"><b>Android: app propia (recomendado)</b>
+  <!--APK--><div class="caja" style="border-color:rgba(60,255,80,.35)"><b>Android: app propia (recomendado)</b>
   <div class="mut" style="margin:6px 0 10px">Se instala como cualquier app y se abre sin Chrome. Si pregunta, permite "instalar apps de esta fuente".</div>
-  <a class="btn" style="display:block;text-align:center;text-decoration:none" href="/descargar/MR-Intelligence.apk">⬇ Descargar app para Android (APK)</a></div>
+  <a class="btn" style="display:block;text-align:center;text-decoration:none" href="/descargar/MR-Intelligence.apk">⬇ Descargar app para Android (APK)</a></div><!--/APK-->
   <div class="caja"><b>Android (Chrome)</b><ol class="mut" style="padding-left:18px;line-height:1.7">
   <li>Menú ⋮ → <b>Agregar a la pantalla principal</b> (o <b>Instalar app</b>).</li>
   <li>Para que quede como app completa: toca <b>Instalar certificado</b> → Ajustes → Seguridad → Más ajustes →
@@ -1338,7 +1356,7 @@ if(!instalada&&(esIOS||/android/i.test(navigator.userAgent)))$('#instalar').hidd
 function guia(){ // pasos exactos según el teléfono y el navegador
   if(esIOS&&esChromeIOS)return '<b>En Chrome del iPhone</b><ol class="mut" style="padding-left:18px;line-height:1.8"><li>Toca el botón <b>Compartir</b> (cuadro con flecha ⬆️) en la barra de direcciones.</li><li>Elige <b>Agregar a pantalla de inicio</b>.</li><li>Toca <b>Agregar</b>.</li></ol>';
   if(esIOS)return '<b>En Safari del iPhone</b><ol class="mut" style="padding-left:18px;line-height:1.8"><li>Toca <b>Compartir</b> ⬆️ abajo.</li><li>Desliza y elige <b>Agregar a inicio</b>.</li><li>Toca <b>Agregar</b>.</li></ol>';
-  return '<b>En Android</b><p class="mut">Lo mejor: descarga la <b>app propia</b> (abajo): se abre sin Chrome.</p><a class="btn" style="display:block;text-align:center;text-decoration:none;margin-bottom:10px" href="/descargar/MR-Intelligence.apk">⬇ Descargar app para Android</a><div class="mut">O en Chrome: menú <b>⋮</b> → <b>Agregar a la pantalla principal</b>.</div>';}
+  return '<b>En Android</b><!--APK--><p class="mut">Lo mejor: descarga la <b>app propia</b> (abajo): se abre sin Chrome.</p><a class="btn" style="display:block;text-align:center;text-decoration:none;margin-bottom:10px" href="/descargar/MR-Intelligence.apk">⬇ Descargar app para Android</a><!--/APK--><div class="mut">En Chrome: menú <b>⋮</b> → <b>Agregar a la pantalla principal</b>.</div>';}
 async function instalar(){
   if(promptInst){promptInst.prompt();const r=await promptInst.userChoice;if(r.outcome==='accepted')$('#instalar').hidden=true;promptInst=null;return;}
   $('#guia_inst').innerHTML=guia();ir('s9');}
@@ -1404,7 +1422,8 @@ PAGINA = PAGINA.replace("/*RETICULA_MR*/", _reticula_js())
 
 @app.get("/")
 def inicio():
-    r = make_response(PAGINA)
+    # sin el APK privado (no se publica) se quitan sus dos botones y quedan las instrucciones de Chrome
+    r = make_response(PAGINA if os.path.exists(APK) else re.sub(r"<!--APK-->.*?<!--/APK-->", "", PAGINA, flags=re.S))
     r.headers["Content-Type"] = "text/html; charset=utf-8"
     r.headers["Cache-Control"] = "no-store"   # que el celular nunca use una versión vieja de la página
     if request.args.get("k"):
@@ -1416,16 +1435,26 @@ def inicio():
 
 def sincronizar_boveda():
     """Cada minuto pasa los eventos, caras y grabaciones nuevas a la bóveda de Obsidian 'MR intelligence'.
-    A las 23:55 pide a la IA local el resumen del día."""
+    A las 23:55 pide a la IA local el resumen del día. Si la IA falla lo intenta otra vez cada minuto y, si a las 23:59
+    sigue sin poder, guarda los datos contados sin redacción."""
     import boveda
-    resumen_hecho = None
+    import ia_local
+    resumen_hecho = pendiente = None
     while True:
         try:
             boveda.sincronizar()
             ahora = dt.datetime.now()
             if ahora.hour == 23 and ahora.minute >= 55 and resumen_hecho != ahora.date():
-                boveda.resumen_del_dia(ahora.date())
-                resumen_hecho = ahora.date()
+                pendiente = ahora.date()
+            if pendiente and os.path.isdir(boveda.BOVEDA):
+                try:
+                    boveda.resumen_del_dia(pendiente)
+                except ia_local.IAFallo:
+                    ahora = dt.datetime.now()      # un intento puede tardar minutos: a veces termina ya pasada la medianoche
+                    if ahora.date() == pendiente and ahora.minute < 59:
+                        raise
+                    boveda.resumen_sin_ia(pendiente)
+                resumen_hecho, pendiente = pendiente, None
         except Exception as e:
             print("(bóveda:", e, ")")
         time.sleep(60)
@@ -1434,7 +1463,11 @@ def sincronizar_boveda():
 @app.post("/ia/resumen_boveda")
 def ia_resumen_boveda():
     import boveda
-    return jsonify(texto=boveda.resumen_del_dia())
+    import ia_local
+    try:
+        return jsonify(texto=boveda.resumen_del_dia())
+    except ia_local.IAFallo as e:
+        return jsonify(texto=str(e))
 
 
 def _registro_fallas():
@@ -1485,7 +1518,9 @@ def main():
     threading.Thread(target=vigilante, daemon=True).start()
     HILO_IA.submit(precalentar)       # la IA queda cargada antes de que abras la cámara
     arrancar_camaras()                # cámaras Wi-Fi de app_datos/camaras.json
-    threading.Thread(target=sincronizar_boveda, daemon=True).start()
+    import boveda
+    if boveda.BOVEDA:                 # sin bóveda puesta no se copia nada a ningún lado
+        threading.Thread(target=sincronizar_boveda, daemon=True).start()
     threading.Thread(target=vigilar_disco, daemon=True).start()
     # HTTP/1.1 = la conexión con el celular se queda abierta: no repite el saludo HTTPS en cada cuadro
     from werkzeug.serving import WSGIRequestHandler

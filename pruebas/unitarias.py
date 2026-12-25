@@ -388,6 +388,351 @@ def ia_local_recibe_los_datos_ya_contados():
     assert I.preguntar("   ") == "Escribe una pregunta."
     assert not I._S.vivo()                                  # nada de esto prende la IA
 
+
+# ---------- v1.9: defectos del motor ----------
+class _Detector:
+    """Detector de mentira: entrega las cajas que la prueba le ponga en .d"""
+    masks = None
+
+    def __init__(self):
+        import detector_mr as D
+        self.names, self.d, self._r = D.DetectorMR.names, [], D._Resultado
+
+    def predict(self, im, **_):
+        import numpy as np
+        return [self._r(np.array(self.d, np.float32).reshape(-1, 6))]
+
+
+def _motor(**ajustes):
+    """El Motor de verdad con el detector de mentira, sin verificador, huellas ni registro (la prueba prende lo que necesite)."""
+    import rastreador as R
+    d = _Detector(); R._PRECARGADOS[os.path.abspath("prueba.onnx")] = d
+    m = R.Motor("prueba.onnx", especies=False, registro=False, caras=False)
+    m.verificar = m.usar_reid = False
+    for k, v in ajustes.items():
+        setattr(m, k, v)
+    return m, d
+
+
+def _escena(cajas, corrida=0):
+    """Imagen con textura y un bloque con otra textura por cada caja; corrida = cuánto se ha movido la cámara."""
+    import cv2
+    import numpy as np
+    if not hasattr(_escena, "fondo"):
+        r = np.random.default_rng(0); t = lambda h, w, s: cv2.normalize(cv2.GaussianBlur(r.integers(0, 255, (h, w, 3), np.uint8), (0, 0), s), None, 0, 255, cv2.NORM_MINMAX)
+        _escena.fondo, _escena.ropa = t(720, 2000, 3), t(300, 120, 4)
+    im = _escena.fondo[:, corrida:corrida + 1280].copy()
+    for x1, y1, x2, y2 in cajas:
+        im[y1:y2, x1:x2] = cv2.resize(_escena.ropa, (x2 - x1, y2 - y1))
+    return im
+
+
+@prueba
+def persona_bien_vista_no_se_pierde_por_un_cuerpo_flojo():
+    """La caja visible trae 0.90 y su cuerpo completo casi nada: sale UNA persona con 0.90, en la app y en el banco."""
+    import numpy as np
+    import detector_mr as D
+    for flojo in (0.12, 0.004):
+        d = D.DetectorMR.__new__(D.DetectorMR); d.ruta, d.h, d.w, d._parado = "", 736, 1280, False
+        d.red = lambda x: np.array([[.5, .5, .1, .40, .90, 0], [.5, .5, .1, .42, flojo, 80]], np.float32)
+        r = d.predict(np.zeros((720, 1280, 3), np.uint8), conf=0.10, classes=[0])[0].boxes.data.cpu().numpy()
+        assert len(r) == 1 and r[0, 4] > 0.89, (flojo, r)
+
+
+@prueba
+def persona_reenganchada_sigue_visible_con_poca_confianza():
+    """Vuelve con número nuevo y se une a su pista vieja: ya no es "nueva", así que no se le pide 0.50 en cada cuadro."""
+    import numpy as np
+
+    class Huellas:
+        recorte_bueno = staticmethod(lambda *a: True)
+        def calcular(self, im, cajas): return [np.ones(4) / 2 for _ in cajas]
+    m, d = _motor(usar_reid=True, _huellas=Huellas(), _parecido=lambda a, b: float(a @ b)); b, ve = (500, 200, 580, 440), []
+    for i in range(200):
+        falta = 40 <= i < 110                                 # el seguidor la olvida, el motor todavía no
+        d.d = [] if falta else [[*b, 0.8 if i < 40 or i < 130 else 0.42, 0]]
+        n = len(m.procesar(_escena([] if falta else [b]), i / 30, dibujar=False)[1]["objetivos"])
+        if i >= 135:
+            ve.append(n)
+    assert m._alias and min(ve) == 1, (m._alias, np.mean(ve))
+
+
+@prueba
+def verificador_acepta_a_una_persona_medio_tapada():
+    """YOLO11x marca solo lo visible (un tercio) y D-FINE el cuerpo entero: es la misma persona. Una caja de otro lado no la confirma."""
+    import torch
+    from types import SimpleNamespace as N
+    for vista, debe in (((600, 200, 690, 300), True), ((640, 420, 780, 520), False)):
+        m, d = _motor(verificar=True); caja, n = (600, 200, 700, 500), 0; x0, y0 = 600 - 196, 200 - 196      # el recorte empieza 0.6 del lado + 16 antes
+        r = N(boxes=N(xyxy=torch.tensor([[vista[0] - x0, vista[1] - max(0, y0), vista[2] - x0, vista[3] - max(0, y0)]]).float(), cls=torch.tensor([0.0]), conf=torch.tensor([0.95])))
+        m._verif, m._nombres_v = N(predict=lambda *a, **k: [r]), {0: "person"}
+        for i in range(60):
+            d.d = [[*caja, 0.52, 0]]
+            n += len(m.procesar(_escena([(600, 200, 690, 300)]), i / 30, dibujar=False)[1]["objetivos"])
+        assert (n > 40) == debe, (vista, n)
+
+
+@prueba
+def el_lock_no_se_cae_ni_brinca_al_vecino_por_un_cuadro_fallado():
+    a, b = (500, 200, 580, 440), (600, 200, 680, 440)
+    for vecino in (False, True):                             # en el cuadro 60 no se ve a nadie, o solo al vecino
+        m, d = _motor(usar_lock=True)
+        for i in range(70):
+            d.d = [[*a, .9, 0], [*b, .9, 0]] if i != 60 else [[*b, .9, 0]] if vecino else []
+            info = m.procesar(_escena([a, b]), i / 30, clic=(540, 300) if i == 40 else None, dibujar=False)[1]
+            if i == 45:
+                fijado = info["lock"]
+        assert fijado is not None and info["lock"] == fijado, (vecino, fijado, info["lock"])
+
+
+@prueba
+def al_soltar_el_lock_la_prediccion_sigue_a_la_persona():
+    m, d = _motor(usar_lock=True)
+    for i in range(90):
+        x = 100 + 6 * i; d.d = [[x, 200, x + 80, 440, .9, 0]]
+        m.procesar(_escena([(x, 200, x + 80, 440)]), i / 30, clic=(x + 40, 300) if i == 20 else None, accion="soltar" if i == 30 else None, dibujar=False)
+    p = next(iter(m.pistas.values()))
+    assert m.lock is None and abs(m._prediccion(p, 0, p.off, p.id == m.lock)[0] - p.centro()[0]) < 30, (m._prediccion(p, 0, p.off, False), p.centro())
+
+
+@prueba
+def el_lock_reenganchado_no_comparte_filtros_con_la_pista_vieja():
+    """Compartidos, la cámara corría la mira dos veces por cuadro y el cuadro fijado se despegaba."""
+    import rastreador as R
+    p, q = R.Pista(1, "persona"), R.Pista(2, "persona")
+    for x in (p, q):
+        x.actualizar(0.0, (100, 100, 150, 220), x.off, None, None, 0.9)
+    f, g = p.f_mira, p.f_gate
+    R.Motor._transferir(p, q)
+    assert q.f_mira is f and q.f_gate is g and p.f_mira is not f and p.f_gate is not g
+
+
+# ---------- v1.9: defectos de la medición (con esto se decide qué modelo se instala) ----------
+def _v19():
+    for d in ("v19", "pruebas"):
+        if os.path.join(AQUI, d) not in sys.path:
+            sys.path.insert(1, os.path.join(AQUI, d))
+
+
+@prueba
+def el_banco_no_cobra_motos_ni_bicis_que_nadie_etiqueto():
+    _v19()
+    import banco_v18 as B
+    o = [{"clase": c, "familia": "VEH"} for c in ("coche", "moto", "bicicleta", "camion")]
+    assert [x["clase"] for x in B.cuentan("camaras", o)] == ["coche", "camion"]
+    assert B.cuentan("dron", o) == o and B.cuentan("personas", o) == o              # VisDrone sí las etiqueta
+
+
+@prueba
+def el_banco_distingue_con_que_motor_se_midio():
+    """banco_dibujo guarda lo que da el motor: si cambia el código, una perilla o las detecciones, hay que rehacerlo."""
+    _v19()
+    import tempfile
+    import banco_v18 as B
+    a = B.huella(); assert a == B.huella()
+    os.environ["MR_PRUEBA"] = "1"
+    try:
+        assert B.huella() != a
+    finally:
+        del os.environ["MR_PRUEBA"]
+    with tempfile.TemporaryDirectory() as t:
+        f = os.path.join(t, "d.npz"); r = []
+        for x in (b"uno", b"dos"):
+            with open(f, "wb") as s:
+                s.write(x)
+            r.append(B.huella(f))
+    assert len({a, *r}) == 3
+
+
+@prueba
+def el_banco_del_dibujo_da_la_misma_huella_a_dos_modelos():
+    """Lo guardado depende de las detecciones, pero la huella que se imprime es solo del motor: si no, nunca se podrían comparar dos modelos."""
+    _v19()
+    import concurrent.futures as F
+    import pickle
+    import shutil
+    import tempfile
+    argv, ejecutor, vueltas = sys.argv, F.ProcessPoolExecutor, []
+
+    class Falso:
+        def __init__(self, n): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def map(self, f, tareas):
+            vueltas.append(1); return ["resultado"]
+    sys.argv = ["x", "uno"]
+    try:
+        import banco_dibujo as D
+        cache, D.B.CACHE, nombre, F.ProcessPoolExecutor = D.B.CACHE, tempfile.mkdtemp(), D.CACHE_N, Falso
+        try:
+            con, dentro = [], []
+            for D.CACHE_N in ("uno", "dos", "dos"):
+                n = f"{D.B.CACHE}/{D.CACHE_N}"
+                with open(n + "_dron.npz", "wb") as a:
+                    a.write(D.CACHE_N.encode())
+                sec, h = D.del_motor(n + "_motor.pkl", [("dron", "dron", "x")]); con.append(h)
+                assert sec == ["resultado"]
+                with open(n + "_motor.pkl", "rb") as a:
+                    dentro.append(pickle.load(a)["con"])
+        finally:
+            shutil.rmtree(D.B.CACHE); D.B.CACHE, D.CACHE_N = cache, nombre
+    finally:
+        sys.argv, F.ProcessPoolExecutor = argv, ejecutor; os.environ.pop("MR_CACHE_DIBUJO", None)
+    assert len(set(con)) == 1 and len(set(dentro)) == 2 and len(vueltas) == 2, (con, dentro, vueltas)
+
+
+@prueba
+def unir_modelos_no_le_quita_confianza_al_cuerpo_completo():
+    _v19()
+    import numpy as np
+    import juez as J
+    con = np.array([[10, 10, 50, 110, .9, 0], [10, 10, 50, 120, .9, 80]], float); sin = np.array([[10, 10, 50, 110, .9, 0]], float)
+    r = {int(x[5]): x[4] for x in J.unir([con, sin], [1.0, 1.0])}
+    assert abs(r[0] - .9) < 1e-6 and abs(r[80] - .9) < 1e-6, r
+    solo = np.array([[200, 10, 240, 110, .9, 2]], float)      # un coche que solo vio uno de los dos: ahí sí vale la mitad
+    assert abs(J.unir([con, solo], [1.0, 1.0])[:, 4][J.unir([con, solo], [1.0, 1.0])[:, 5] == 2][0] - .45) < 1e-6
+
+
+@prueba
+def el_juez_cuenta_a_las_personas_inventadas():
+    """Un maniquí que solo sale como "cuerpo completo" (0.60) es una persona inventada; con 0.45 solo cuenta de noche."""
+    _v19()
+    import tempfile
+    import cv2
+    import numpy as np
+    import detector_mr as D
+    import juez as J
+    antes = J.fotos, J.como_app
+    with tempfile.TemporaryDirectory() as t:
+        os.makedirs(t + "/images"); os.makedirs(t + "/labels"); L = []
+        for i, et in enumerate(("0 .5 .5 .2 .4\n", "56 .5 .5 .2 .4\n", None)):      # con gente, una silla y sin nada etiquetado
+            L.append(f"{t}/images/{i}.jpg"); cv2.imwrite(L[-1], np.full((48, 64, 3), 100 + i, np.uint8))
+            if et:
+                with open(f"{t}/labels/{i}.txt", "w") as f:
+                    f.write(et)
+
+        def app(s, nivel):
+            d = D.DetectorMR.__new__(D.DetectorMR); d.ruta, d.h, d.w, d._parado = "", 640, 640, False
+            d.red = lambda x: np.array([[.5, .5, .2, .4, .1, 0], [.5, .5, .2, .4, .6 if x[0, 0, 0] < 102 else .45, 80]], np.float32)
+            return lambda im: d.predict(im, conf=.1, classes=[0])[0].boxes.data.cpu().numpy()
+        try:
+            J.fotos, J.como_app = lambda c, tam: L, app
+            r = J.medir("x", "inventadas", "busca", t + "/hoja.jpg"); hoja = cv2.imread(t + "/hoja.jpg")
+        finally:
+            J.fotos, J.como_app = antes
+    assert r["n"] == 2 and r["0.5"] == (1, 1) and r["0.4"] == (2, 2) and r["0.7"] == (0, 0), r
+    assert "conf 0.5: 1 personas en 1 fotos" in J.texto("inventadas", r)
+    assert hoja.shape == (220, 7 * 204, 3) and hoja[:200, :204].max() > 90 and hoja[:, 204:].max() < 20      # un solo recorte: el de 0.60
+
+
+@prueba
+def el_juez_mide_a_cada_modelo_como_se_instala():
+    """640 estirado y 1280x736 en franja, con las fotos verticales en el modelo parado; y se niega a comparar uno a 640 con otro a 1280."""
+    _v19()
+    import numpy as np
+    import dfine_mr as N
+    import juez as J
+    s, vio, antes = "dfine:x:640,1280x736:estira,franja:modelos/mr_v19.pth", [], N.Predictor
+
+    class Falso:
+        def __init__(self, pesos, letra="x", tam=640, ajuste="estira"):
+            vio.append((pesos, tam, ajuste))
+        def lote(self, ims): return []
+        def red(self, x):
+            vio.append(x.shape[1:3]); return np.zeros((1, 400, 6), np.float32)
+    try:
+        N.Predictor = Falso
+        J.abrir(s, "general"); J.abrir(s, "dron")
+        assert vio == [("modelos/mr_v19.pth", 640, "estira"), ("modelos/mr_v19.pth", (736, 1280), "franja")], vio
+        f = J.como_app(s); vio.clear()                       # el nombre final de los pesos no se confunde con un modelo convertido
+        f(np.zeros((720, 1280, 3), np.uint8)); f(np.zeros((640, 480, 3), np.uint8))
+        assert vio == [(736, 1280), (1280, 736)], vio
+    finally:
+        N.Predictor = antes
+    for m in (s, "modelos/mr_v18.pt"):
+        for k in ("general", "dron", "inventadas", "inventadas_hd"):
+            J.revisar(m, k)
+    for m, k in (("modelos/mr_v18_640.engine", "inventadas_hd"), ("modelos/mr_v19_1280x736.engine", "inventadas"), ("dfine:x:640:estira:a.pth", "inventadas_hd"), ("modelos/mr_v19_640x640.engine", "general")):
+        try:
+            J.revisar(m, k)
+        except AssertionError:
+            continue
+        raise AssertionError(f"dejó medir {m} en {k}")
+
+
+@prueba
+def d_fine_se_mide_con_la_forma_y_las_cajas_de_la_app():
+    """Video 4:3 a 1280x736 como el modelo instalado, y 175 personas con sus dos cajas: ninguna se queda fuera del corte."""
+    _v19()
+    import numpy as np
+    import torch
+    import detector_mr as D
+    import dfine_mr as N
+    import instalar_modelos as I
+    import juez as J
+    assert J.PRECISO == I.MEDIDAS["preciso"][::-1] and J.lado("1280x736") == J.PRECISO and J.lado("640") == 640
+
+    def red(x):
+        l, b = torch.full((1, 300, 81), -9.0), torch.rand(1, 300, 4, generator=torch.Generator().manual_seed(0)) * .2 + .4
+        l[0, :175, 0], l[0, 125:, 80] = 2.0, 1.0               # 175 visibles y 175 cuerpos en las 300 consultas
+        return {"pred_logits": l, "pred_boxes": b}
+    p = N.Predictor.__new__(N.Predictor); p.alto, p.ancho, p.ajuste, p.d, p.m = 736, 1280, "franja", "cpu", red
+    im = np.random.default_rng(0).integers(0, 255, (480, 640, 3), np.uint8)
+    d = D.DetectorMR.__new__(D.DetectorMR); d.h, d.w = 736, 1280
+    x, e = p.preparar(im); y, *f = d._preparar(im)
+    assert np.array_equal(x, y) and np.allclose(e, f)
+    r = p.lote([im])[0]
+    assert (r[r[:, 4] > .5][:, 5] == 0).sum() == 175 and (r[r[:, 4] > .5][:, 5] == 80).sum() == 175, len(r)
+    assert r[:, :4].max() <= 640 and r[:, [1, 3]].max() <= 480
+
+
+def _red_chica():
+    """Una entrada como las de D-FINE con una varianza que no cabe en 16 bits."""
+    import torch
+    from collections import OrderedDict
+    from types import SimpleNamespace as N
+    torch.manual_seed(0); s = torch.nn.Sequential(OrderedDict(conv=torch.nn.Conv2d(3, 4, 1, bias=False), norm=torch.nn.BatchNorm2d(4))).eval()
+    s.norm.running_var[:] = torch.tensor([1.0, 40.0, 9e4, 1.7e5]); s.norm.running_mean[:] = torch.tensor([0.0, 1.0, -30.0, 50.0])
+    return N(encoder=N(input_proj=torch.nn.ModuleList([s])), decoder=N(input_proj=torch.nn.ModuleList([torch.nn.Identity()]), reg_scale=torch.nn.Parameter(torch.tensor([8]), requires_grad=False)))
+
+
+@prueba
+def exportar_no_mata_canales_al_pasar_a_16_bits():
+    import torch
+    import exportar as X
+    r, x = _red_chica(), torch.rand(1, 3, 8, 8) * 500
+    a = r.encoder.input_proj[0](x)
+    assert X.rotos({k: v.half() for k, v in r.encoder.input_proj.state_dict().items() if v.is_floating_point()})      # así se dañaba
+    X.fundir(r); b = r.encoder.input_proj[0](x)
+    assert torch.allclose(a, b, atol=1e-4) and isinstance(r.encoder.input_proj[0], torch.nn.Conv2d) and isinstance(r.decoder.input_proj[0], torch.nn.Identity)
+    assert r.decoder.reg_scale.is_floating_point()            # entero, en 16 bits detenía la red por mezclar tipos
+    c = r.encoder.input_proj.half()[0](x.half())
+    assert c.isfinite().all() and (b - c).abs().max() < 0.002 * b.abs().max() and c[0, 3].std() > 0.1, (b - c).abs().max()
+
+
+@prueba
+def reparar_regresa_las_estadisticas_que_no_caben_en_16_bits():
+    import tempfile
+    import torch
+    import exportar as X
+    k, dec = "encoder.input_proj.2.norm.running_var", "decoder.input_proj.0.norm.running_var"
+    base = {k: torch.tensor([1.0, 9e4]), dec: torch.tensor([4.0, 8.0]), "a.weight": torch.tensor([1.0, 2.0])}
+    fino = {k: base[k].half(), dec: torch.tensor([2.75, 5.5]).half(), "a.weight": torch.tensor([1.5, 2.5]).half()}
+    with tempfile.TemporaryDirectory() as t:
+        p, e, s = t + "/partida.pth", t + "/final.pt", t + "/listo.pth"
+        torch.save({"model": base}, p); torch.save({"ema": {"module": fino}}, e)
+        X.reparar(e, p, s); r = X.leer(s)
+        assert not X.rotos(r) and torch.equal(r[k], base[k]) and torch.equal(r["a.weight"], fino["a.weight"])
+        assert torch.equal(r[dec], fino[dec])                 # la del decodificador sí se entrena: no se pisa
+        for mal in ({**fino, "a.weight": torch.tensor([float("nan"), 1.0])}, {**fino, k: torch.tensor([3.0, 9e4])}):      # otro daño, u otra partida
+            torch.save({"ema": {"module": mal}}, e)
+            try:
+                X.reparar(e, p, s)
+            except AssertionError:
+                continue
+            raise AssertionError("aceptó unos pesos que no debía")
+
+
 if __name__ == "__main__":
     for n in OK:
         print("  ok   ", n)

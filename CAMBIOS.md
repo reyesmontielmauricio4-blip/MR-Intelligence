@@ -1,5 +1,24 @@
 # Cambios
 
+## 1.9.4 (25 de diciembre de 2026)
+
+**Privacidad**
+- La app conectada a la PC ya no crea ninguna carpeta en OneDrive ni guarda fotos de la cámara por su cuenta. Las dos cosas vienen apagadas; el README explica cómo encenderlas.
+
+**Celular**
+- En iPhone y iPad la IA usa el procesador de fábrica. En Ajustes hay un botón para probar la gráfica, que es más rápida.
+- La cámara regresa sola al volver de otra app, la grabación no se deforma al girar el teléfono y no se pierde si cancelas Compartir.
+- Si la IA deja de contestar, la app lo dice en lugar de dejar cajas congeladas.
+- Las actualizaciones ya no borran la IA guardada: sigue abriendo sin internet.
+
+**PC**
+- Quien vuelve a aparecer después de taparse ya no desaparece cuando su confianza baja un poco.
+- El objetivo fijado ya no salta a otra persona por un cuadro fallado.
+- El asistente contesta bien después de medianoche, con cámaras remotas y cuando se corta la señal.
+
+**Instalación**
+- Funciona en tarjetas NVIDIA GTX 900 y 10xx, revisa la versión de Python y avisa con claridad qué falta.
+
 ## 1.9 (diciembre de 2026)
 
 **Celular**
@@ -16,6 +35,16 @@
 
 **Asistente**
 - IA de lenguaje integrada en la app de PC (Qwen3.5-2B con llama.cpp). Contesta qué ve la cámara y qué pasó en el día, sin internet y sin instalar Ollama.
+
+**Instalación en Windows**
+- Las tarjetas GTX 9xx y 10xx reciben una versión de PyTorch que sí las admite (CUDA 12.6). Antes se instalaba una que no funciona en ellas.
+- Si se corta la descarga de PyTorch, el instalador se detiene y lo dice. Antes ponía la versión de procesador y ya no salía de ahí. Al repetir `instalar.cmd` se corrige sola.
+- Solo acepta Python 3.12, 3.13 o 3.14 de 64 bits, rehace un entorno que no sirve y avisa si falta Microsoft Visual C++.
+- Si un modelo no se puede convertir para la gráfica, se usa sin convertir y la instalación sigue.
+- El modelo de especies se baja al instalar, para que el primer video no necesite internet.
+
+**Privacidad**
+- Copiar eventos a una carpeta de notas y guardar fotos de la cámara para entrenar vienen apagados. Se prenden con `MR_BOVEDA` y `MR_GUARDAR_CUADROS`.
 
 **Modelo**
 - Esta entrega usa el modelo de la 1.8. El nuevo, D-FINE-X, se está entrenando con fotos reales y ciudades 3D (`v19/mundo/`) y se publicará cuando gane en las pruebas.

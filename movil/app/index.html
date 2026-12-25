@@ -57,6 +57,7 @@
     <label class="fila"><input type="checkbox" data-a="aviso"><span>Avisar cuando llegue una persona<small>Con sonido y vibración</small></span></label>
     <label class="fila"><input type="checkbox" data-a="num"><span>Mostrar el número de cada objeto</span></label></fieldset>
   <p id="equipo"></p>
+  <button class="texto" id="b-grafica" hidden>Probar la gráfica</button>
   <button class="principal" data-cerrar>Listo</button>
 </dialog>
 
@@ -67,7 +68,10 @@
   <div class="par"><button class="texto" id="b-borrar">Borrar registro</button><button class="texto" id="b-compartir">Compartir</button></div>
   <button class="principal" data-cerrar>Listo</button>
 </dialog>
-<p id="nota" role="alert" hidden></p>
+<div id="avisos">
+  <div id="pendiente" role="status" hidden><p>Hay una grabación sin guardar.</p><div class="par"><button class="texto" id="b-descartar">Descartar</button><button class="texto" id="b-guardar">Guardar video</button></div></div>
+  <p id="nota" role="alert" hidden></p>
+</div>
 <input id="archivo" type="file" accept="video/*" hidden>
 <script type="module" src="mr.js"></script>
 </body>

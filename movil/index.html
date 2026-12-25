@@ -80,7 +80,7 @@ footer p { max-width: 76ch }
       <article id="android"><h3>Android</h3><ol><li>Descarga el archivo APK.</li><li>Ábrelo y permite instalar desde tu navegador.</li><li>También puedes usarla sin instalar: ábrela en Chrome.</li></ol><a class="boton" href="descargas/MR-Intelligence.apk" download>Descargar APK</a></article>
       <article id="pc"><h3>Windows</h3><ol><li>Descarga el ZIP y descomprímelo.</li><li>Ejecuta instalar.cmd.</li><li>Abre iniciar.cmd.</li></ol><a class="boton" href="https://github.com/reyesmontielmauricio4-blip/MR-Intelligence/archive/refs/heads/main.zip">Descargar ZIP</a></article>
     </div>
-    <p class="chico">En iPhone se instala desde Safari porque la App Store pide una cuenta de desarrollador de paga. Funciona igual que una app: tiene su ícono, abre a pantalla completa y sirve sin internet. Necesita iOS 16.4 o más reciente; en Android, la versión 10 o más reciente.</p>
+    <p class="chico">En iPhone se instala desde Safari porque la App Store pide una cuenta de desarrollador de paga. Funciona igual que una app: tiene su ícono, abre a pantalla completa y sirve sin internet. Necesita iOS 16.4 o más reciente; en Android, la versión 10 o más reciente. Antes de iOS 18.4 la pantalla se apaga sola en la app agregada a inicio: pon Bloqueo automático en Nunca mientras la uses, o ábrela desde Safari.</p>
   </section>
   <section><h2>Qué hace</h2>
     <div class="que">
@@ -92,7 +92,7 @@ footer p { max-width: 76ch }
   </section>
   <!--RESULTADOS-->
 </main>
-<footer><p>MR Intelligence es software libre con licencia AGPL-3.0. Úsala en lugares donde tengas derecho a grabar y avisa a las personas cuando corresponda. La app del celular no reconoce quién es alguien: solo que es una persona.</p><p style="margin-top:12px">La escena de la portada es una de las ciudades 3D hechas para entrenar el modelo; las marcas son detecciones reales. Tipografía Saira, de Omnibus-Type (licencia OFL).</p></footer>
+<footer><p>MR Intelligence es software libre con licencia AGPL-3.0. Úsala en lugares donde tengas derecho a grabar y avisa a las personas cuando corresponda. La app del celular no reconoce quién es alguien: solo que es una persona.</p><p style="margin-top:12px">La escena de la portada es una de las ciudades 3D hechas para entrenar el modelo; las marcas son detecciones reales. Tipografía Saira, de Omnibus-Type (licencia OFL). <a href="app/LICENCIAS.txt">Licencias completas</a>.</p></footer>
 <script>
 const quieto = matchMedia("(prefers-reduced-motion: reduce)").matches, E = document.querySelector(".escena"), S = E.firstElementChild, I = document.querySelector(".iris"), num = I.querySelector("span"), N = 28, ns = "http://www.w3.org/2000/svg";
 const p = [...Array(N)].map((_, i) => { const c = document.createElementNS(ns, "circle"), a = -Math.PI / 2 + i * 2 * Math.PI / N; c.setAttribute("cx", 75 + 68 * Math.cos(a)); c.setAttribute("cy", 75 + 68 * Math.sin(a)); c.setAttribute("r", 2); c.setAttribute("fill", "#a9b4be80"); I.firstElementChild.append(c); return c; });

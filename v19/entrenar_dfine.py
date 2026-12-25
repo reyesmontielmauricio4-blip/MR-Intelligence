@@ -8,7 +8,8 @@ import cv2, numpy as np, torch
 from torch.utils.data import DataLoader, IterableDataset
 from dfine_mr import cargar, dfine
 D = os.environ.get("MR_DATOS", os.path.expanduser("~/Documents/datasets_mr").replace(chr(92), "/"))
-K = dict(horas=8.0, lote=2, junta=8, lr=5e-5, lr_red=5e-6, tam="640,704,768,832", pesos="v19/pesos/dfine_x_obj2coco.pth", letra="x", obreros=3, mezcla="coco=30,dron=36,multitud=14,trafico=6,mundo=14", ema=0.9995, pasos=0, guarda=900, max_obj=220)
+# px = millones de píxeles por lote (imágenes chicas van de a varias, las grandes de a una); junta = fotos por cada paso del optimizador
+K = dict(horas=8.0, px=1.9, junta=16, tope=0.86, congela=2, lr=7e-5, lr_red=5e-6, tam="640,640,704,768,832,896,960,1088,1216", pesos="v19/pesos/dfine_x_obj2coco.pth", letra="x", obreros=3, mezcla="coco=30,dron=34,multitud=18,trafico=6,mundo=12", ema=0.9995, pasos=0, guarda=900, max_obj=220)
 
 
 def fuentes():
@@ -39,7 +40,7 @@ class Lotes(IterableDataset):
         cw, ch = max(32, int(cw)), max(32, int(ch)); x, y = r.randint(0, w - cw), r.randint(0, h - ch); im = im[y:y + ch, x:x + cw]; area = np.maximum((b[:, 2:] - b[:, :2]).prod(1), 1e-3); b = b - [x, y, x, y]; b[:, 0::2] = b[:, 0::2].clip(0, cw); b[:, 1::2] = b[:, 1::2].clip(0, ch); ok = ((b[:, 2:] - b[:, :2]).prod(1) / area > .3) & ((b[:, 2:] - b[:, :2]).min(1) > 2); b, c = b[ok], c[ok]
         sal = np.full((T, T, 3), 114, np.uint8)
         if q in ("dron", "mundo") or r.random() < .3:                    # franja (respeta la forma) y a veces alejada
-            e = T / max(cw, ch) * (r.uniform(.55, 1) if r.random() < .2 else 1); nw, nh = max(8, int(cw * e)), max(8, int(ch * e)); ox, oy = (r.randint(0, T - nw), r.randint(0, T - nh)) if r.random() < .5 else (0, 0)
+            e = T / max(cw, ch) * (r.uniform(.55, 1) if r.random() < .2 else 1); e = min(e, 1.35) if q in ("dron", "mundo") else e; nw, nh = max(8, int(cw * e)), max(8, int(ch * e)); ox, oy = (r.randint(0, T - nw), r.randint(0, T - nh)) if r.random() < .5 else (0, 0)
         else: nw = nh = T; ox = oy = 0
         sal[oy:oy + nh, ox:ox + nw] = cv2.resize(im, (nw, nh), interpolation=cv2.INTER_AREA if nw < cw else cv2.INTER_LINEAR); b = b * [nw / cw, nh / ch, nw / cw, nh / ch] + [ox, oy, ox, oy]
         if r.random() < .5: sal = sal[:, ::-1]; b = np.c_[T - b[:, 2], b[:, 1], T - b[:, 0], b[:, 3]]
@@ -65,7 +66,7 @@ class Lotes(IterableDataset):
         w = torch.utils.data.get_worker_info(); cv2.setNumThreads(1); r = random.Random(time.time_ns() ^ (w.id if w else 0) << 20)
         while True:
             T = r.choice(s.t); L = []
-            while len(L) < s.k["lote"]:
+            while len(L) < max(1, int(s.k["px"] * 1e6 // T ** 2)):
                 x = s.una(r, T)
                 if x is not None: L.append(x)
             yield torch.stack([a for a, _ in L]), [b for _, b in L]
@@ -80,41 +81,54 @@ def main():
     for a in sys.argv[2:]: k, v = a.split("="  , 1); K[k] = type(K[k])(v)
     sal = f"v19/entreno/{nombre}"; os.makedirs(sal, exist_ok=True); ult = sal + "/ultimo.pt"; F = fuentes(); print({a: len(b) for a, b in F.items()}, K, flush=True)
     m = cargar(dfine.crear(K["letra"], clases=81), K["pesos"]).cuda(); crit = dfine.perdida(81).cuda(); print(sum(p.numel() for p in m.parameters()) // 10**6, "M de parámetros", flush=True); crit.train()
-    red, resto, sin = [], [], []
+    [p.requires_grad_(False) for q in (m.backbone.stem, *m.backbone.stages[:K["congela"]]) for p in q.parameters()]      # bordes y texturas: ya están aprendidos; 19 % más rápido
+    m = m.to(memory_format=torch.channels_last); red, resto, sin = [], [], []
     for n, p in m.named_parameters():
         if p.requires_grad: (red if "backbone" in n else sin if ("norm" in n or ".bn" in n or n.endswith("bias")) else resto).append(p)
     op = torch.optim.AdamW([dict(params=red, lr=K["lr_red"], base=K["lr_red"]), dict(params=resto, lr=K["lr"], base=K["lr"]), dict(params=sin, lr=K["lr"], base=K["lr"], weight_decay=0.0)], weight_decay=1.25e-4, fused=True)
     from copy import deepcopy
     ema = deepcopy(m).eval(); [p.requires_grad_(False) for p in ema.parameters()]; paso, hecho = 0, 0.0
-    if os.path.exists(ult): e = torch.load(ult, map_location="cpu", weights_only=False); m.load_state_dict(e["model"]); ema.load_state_dict(e["ema"]["module"]); paso, hecho = e["paso"], e["hecho"]; del e; print(f"REANUDA en el paso {paso}, {hecho / 3600:.2f} h", flush=True)
-    dl = iter(DataLoader(Lotes(F, K), batch_size=None, num_workers=K["obreros"], pin_memory=True, prefetch_factor=4)); paso0 = paso; total = K["horas"] * 3600; t0 = tg = tl = time.time(); suma, n = {}, 0; malas = 0
+    if os.path.exists(ult):
+        from exportar import leer
+        e = torch.load(ult, map_location="cpu", weights_only=False); m.load_state_dict(e["model"]); ema.load_state_dict(e["ema"]["module"]); paso, hecho = e["paso"], e["hecho"]; del e
+        # los promedios de la normalización no caben en 16 bits (se vuelven infinito); están congelados, así que son los del modelo de partida
+        b = {k: v for k, v in leer(K["pesos"]).items() if "running_" in k}; m.load_state_dict(b, strict=False); ema.load_state_dict(b, strict=False)
+        print(f"REANUDA en el paso {paso}, {hecho / 3600:.2f} h", flush=True)
+    # si un lote no cabe se salta; sin este tope Windows lo manda a la RAM y todo va 6 veces más lento sin avisar
+    torch.cuda.set_per_process_memory_fraction(K["tope"]); no_cupo = 0
+    dl = iter(DataLoader(Lotes(F, K), batch_size=None, num_workers=K["obreros"], pin_memory=True, prefetch_factor=4)); paso0 = paso; total = K["horas"] * 3600; t0 = tg = tl = time.time(); suma, n, fotos = {}, 0, 0; malas = 0
     while True:
         h = hecho + time.time() - t0; f = min(1.0, h / total); lento = min(1.0, (paso - paso0 + 1) / 300) * (.04 + .96 * .5 * (1 + math.cos(math.pi * f)))
         for g in op.param_groups: g["lr"] = g["base"] * lento
         m.train(); [x.eval() for x in m.backbone.modules() if isinstance(x, torch.nn.BatchNorm2d)]; [x.eval() for x in m.encoder.modules() if isinstance(x, torch.nn.BatchNorm2d)]
-        for _ in range(K["junta"]):
-            x, y = next(dl); x = x.cuda(non_blocking=True).float() / 255; y = [{a: b.cuda(non_blocking=True) for a, b in q.items()} for q in y]
-            with torch.autocast("cuda", dtype=torch.bfloat16): o = m(x, targets=y)
-            o = callar(aflojar(o), ~torch.stack([q.pop("sabe") for q in y]))
-            with torch.autocast("cuda", enabled=False): l = crit(o, y, epoch=0, step=paso, global_step=paso, epoch_step=1000)
-            s = sum(l.values())
-            if not torch.isfinite(s): malas += 1; assert malas < 50, "demasiados pasos sin número"; continue
-            (s / K["junta"]).backward()
+        van = 0
+        while van < K["junta"]:
+            x, y = next(dl); b = len(y); van += b; x = (x.cuda(non_blocking=True).float() / 255).contiguous(memory_format=torch.channels_last); y = [{a: b.cuda(non_blocking=True) for a, b in q.items()} for q in y]
+            try:
+                with torch.autocast("cuda", dtype=torch.bfloat16): o = m(x, targets=y)
+                o = callar(aflojar(o), ~torch.stack([q.pop("sabe") for q in y]))
+                with torch.autocast("cuda", enabled=False): l = crit(o, y, epoch=0, step=paso, global_step=paso, epoch_step=1000)
+                s = sum(l.values())
+                if not torch.isfinite(s): malas += 1; assert malas < 50, "demasiados pasos sin número"; continue
+                (s * b / K["junta"]).backward()
+            except torch.OutOfMemoryError:
+                o = l = s = None; no_cupo += 1; torch.cuda.empty_cache(); continue
             for a in ("loss_vfl", "loss_bbox", "loss_giou"): suma[a] = suma.get(a, 0) + float(l[a].detach())
-            suma["total"] = suma.get("total", 0) + float(s.detach()); n += 1
+            suma["total"] = suma.get("total", 0) + float(s.detach()); n += 1; fotos += b
         torch.nn.utils.clip_grad_norm_([p for g in op.param_groups for p in g["params"]], .1); op.step(); op.zero_grad(set_to_none=True); paso += 1
         with torch.no_grad():
             d = min(K["ema"], (1 + paso) / (10 + paso)); A = [(a, b) for a, b in zip(ema.state_dict().values(), m.state_dict().values()) if a.is_floating_point()]; torch._foreach_lerp_([a for a, _ in A], [b.to(a.dtype) for a, b in A], 1 - d)
-        fin = f >= 1 or (K["pasos"] and paso >= K["pasos"])
-        if paso % 25 == 0 or fin: print(f"paso {paso} · {h / 3600:.2f}/{K['horas']} h · " + " ".join(f"{a} {b / max(1, n):.3f}" for a, b in suma.items()) + f" · {n * K['lote'] / (time.time() - tl):.1f} fotos/s · {torch.cuda.max_memory_allocated() / 2**30:.1f} GB · lr {op.param_groups[1]['lr']:.1e}", flush=True); suma, n, tl = {}, 0, time.time()
-        if time.time() - tg > K["guarda"] or fin: guardar(ult, model=medio(m), ema=dict(module=medio(ema)), paso=paso, hecho=hecho + time.time() - t0); tg = time.time(); print("GUARDADO", paso, flush=True)
+        fin = f >= 1 or (K["pasos"] and paso >= K["pasos"]); alto = os.path.exists(sal + "/PARAR")      # crear ese archivo lo detiene bien: guarda y sale
+        if paso % (25 if paso > 50 else 5) == 0 or fin: print(f"paso {paso} · {h / 3600:.2f}/{K['horas']} h · " + " ".join(f"{a} {b / max(1, n):.3f}" for a, b in suma.items()) + f" · {fotos / (time.time() - tl):.1f} fotos/s · no cupieron {no_cupo} · {torch.cuda.max_memory_reserved() / 2**30:.1f} GB · lr {op.param_groups[1]['lr']:.1e}", flush=True); suma, n, fotos, tl = {}, 0, 0, time.time()
+        if time.time() - tg > K["guarda"] or fin or alto: guardar(ult, model=medio(m), ema=dict(module=medio(ema)), paso=paso, hecho=hecho + time.time() - t0); tg = time.time(); print("GUARDADO", paso, flush=True)
+        if alto and not fin: print("PAUSADO", flush=True); return
         if fin: guardar(sal + "/final.pt", ema=dict(module=medio(ema))); print("TERMINADO", flush=True); return
 
 
 
 def medio(m):
     """Pesos en 16 bits: 125 MB en lugar de 250. El estado del optimizador no se guarda (1 GB); al reanudar se recalienta en 300 pasos."""
-    return {a: b.half() if b.is_floating_point() and "anchors" not in a else b for a, b in m.state_dict().items()}
+    return {a: b.half() if b.is_floating_point() and "anchors" not in a and "running_" not in a else b for a, b in m.state_dict().items()}
 
 
 def callar(o, no):

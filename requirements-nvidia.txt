@@ -1,2 +1,2 @@
-# Solo con tarjeta NVIDIA: modelos .engine (TensorRT), los más rápidos
+# Solo con tarjeta NVIDIA GTX 16xx, RTX 20xx o más nueva: modelos .engine (TensorRT), los más rápidos
 tensorrt-cu12==11.5.0.63

@@ -40,16 +40,17 @@ class ModeloCache:
         self.names, self.real, self.cache, self.clave = nombres, real, cache if cache is not None else {}, None
         self.tracker = None
 
+    def _ver(self, img, conf=0.25, classes=None, imgsz=640):
+        if self.real is not None:
+            r = self.real.predict(img, conf=conf, classes=classes, imgsz=imgsz, verbose=False, agnostic_nms=True)[0]
+            self.cache[self.clave] = r.boxes.data.cpu().numpy().astype(np.float32)
+        return self.cache[self.clave]
+
     def track(self, img, persist=True, conf=0.25, classes=None, tracker=None, imgsz=640, **k):
         if self.tracker is None:
             cfg = IterableSimpleNamespace(**YAML.load(check_yaml(tracker)))
             self.tracker = BYTETracker(args=cfg)
-        if self.real is not None:
-            r = self.real.predict(img, conf=conf, classes=classes, imgsz=imgsz, verbose=False, agnostic_nms=True)[0]
-            data = r.boxes.data.cpu().numpy().astype(np.float32)
-            self.cache[self.clave] = data
-        else:
-            data = self.cache[self.clave]
+        data = self._ver(img, conf, classes, imgsz)
         det = Boxes(torch.from_numpy(data), img.shape[:2]).cpu().numpy()
         tr = self.tracker.update(det, img)
         if len(tr):
@@ -59,9 +60,9 @@ class ModeloCache:
         return [SimpleNamespace(boxes=caja, masks=None)]
 
 
-    def predict(self, img, **k):
-        """Para el seguidor en C++: solo las detecciones guardadas de este cuadro."""
-        return [SimpleNamespace(boxes=SimpleNamespace(data=torch.from_numpy(self.cache[self.clave])))]
+    def predict(self, img, conf=0.25, classes=None, imgsz=640, **k):
+        """Para el seguidor en C++: solo las detecciones de este cuadro (guardadas, o del modelo real al grabar)."""
+        return [SimpleNamespace(boxes=SimpleNamespace(data=torch.from_numpy(self._ver(img, conf, classes, imgsz))))]
 
 
 def secuencias():

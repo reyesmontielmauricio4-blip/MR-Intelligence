@@ -1312,18 +1312,31 @@ class Ventana(QMainWindow):
         if self.escritor:
             self.b_rec.setChecked(False)
             self.grabar()
+        self.ult_info = None              # que no quede nada de la fuente anterior (la IA local lo contaba como si fuera de ahora)
+        self.lienzo.limpiar()
+        self.tabla.setRowCount(0)
 
-    def iniciar_local(self, fuente, nombre):
+    def iniciar_local(self, fuente, nombre, en_vivo=None):
+        """en_vivo=False: no es una cámara propia (YouTube), así que no entra al registro del día ni a la base de caras."""
         self.pila.setCurrentWidget(self.lienzo)
         self.detener()
         self.estado.setText("Cargando la IA…")
         QApplication.processEvents()
-        en_vivo = not (isinstance(fuente, str) and os.path.isfile(fuente))   # caras y eventos solo de cámaras en vivo
+        if self.trab is not None:         # mientras tanto se eligió otra fuente: se queda esa (si no, corrían las dos a la vez)
+            return
+        if en_vivo is None:
+            en_vivo = not (isinstance(fuente, str) and os.path.isfile(fuente))   # caras y eventos solo de cámaras en vivo
         clave = (self.modelo.currentIndex(), en_vivo)
         if self.motor is None or getattr(self, "_modelo_idx", None) != clave:
             if self.motor:
                 self.motor.cerrar()
-            self.motor = self._crear_motor(en_vivo)
+            self.motor = self._modelo_idx = None      # si el nuevo no carga, el que se cerró no se vuelve a usar
+            try:
+                self.motor = self._crear_motor(en_vivo)
+            except Exception as e:
+                _excepcion(type(e), e, e.__traceback__)
+                self.estado.setText("No pude cargar el detector: la gráfica está llena o falta prepararlo con instalar.cmd")
+                return
             self._modelo_idx = clave
         else:
             self.motor.reiniciar()
@@ -1380,13 +1393,18 @@ class Ventana(QMainWindow):
         fid = it.data(Qt.UserRole)
         if not fid:
             return
+        nombre = it.text().split("·")[0].replace("●", "").strip().upper()      # antes de atender lo pendiente: si la lista se refresca, «it» deja de existir
         self.detener()
+        self.estado.setText("Conectando…")
+        QApplication.processEvents()      # aquí se descartan los cuadros atrasados de la fuente anterior (ver nuevo_cuadro)
+        if self.trab is not None:         # mientras tanto se eligió otra fuente: se queda esa
+            return
         clave = leer_clave()
         self.trab = FlujoServidor(SERVIDOR, clave, fid)
         self.trab.cuadro.connect(self.nuevo_cuadro)
         self.trab.aviso.connect(self.estado.setText)
         self.trab.start()
-        self.lienzo.fuente_txt = it.text().split("·")[0].replace("●", "").strip().upper()
+        self.lienzo.fuente_txt = nombre
         self.estado.setText("Viendo en vivo desde la app del celular")
 
     def ver_analizador(self):
@@ -1444,6 +1462,8 @@ class Ventana(QMainWindow):
 
     # ---------- cuadros ----------
     def nuevo_cuadro(self, img, info):
+        if self.trab is None:             # Qt entrega los cuadros que ya estaban en la cola aunque la fuente se haya desconectado
+            return
         self.lienzo.lock_on = bool(self.motor and self.motor.usar_lock and isinstance(self.trab, Trabajador))
         self.lienzo.rec = self.escritor is not None
         self.lienzo.poner(img, info)
@@ -1557,7 +1577,7 @@ def main():
                 import yt_dlp
                 with yt_dlp.YoutubeDL({"quiet": True, "format": "best[height<=1080]/best"}) as y:
                     info = y.extract_info(enlace, download=False)
-                v.iniciar_local(info["url"], "YouTube · " + (info.get("title") or "en vivo")[:30])
+                v.iniciar_local(info["url"], "YouTube · " + (info.get("title") or "en vivo")[:30], en_vivo=False)
             except Exception as e:
                 v.estado.setText(f"No pude abrir YouTube: {e}")
         QTimer.singleShot(800, abrir_youtube)

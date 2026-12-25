@@ -14,7 +14,20 @@
 
 En iPhone no está en la App Store porque Apple pide una cuenta de desarrollador de paga. Instalada desde Safari tiene su ícono, abre a pantalla completa y sirve sin internet. Necesita iOS 16.4 o Android 10.
 
-En Windows hace falta [Python 3.12](https://www.python.org/downloads/) (marca "Add python.exe to PATH"). La instalación ocupa cerca de 12 GB con tarjeta NVIDIA. Sin ella también funciona, pero mucho más lento.
+En Windows de 64 bits instala antes estas dos cosas:
+
+1. **[Python 3.12](https://www.python.org/downloads/release/python-31210/)**: en esa página baja "Windows installer (64-bit)" y marca "Add python.exe to PATH". También sirven 3.13 y 3.14. Con otras versiones no hay paquetes y el instalador te avisa.
+2. **[Microsoft Visual C++](https://aka.ms/vs/17/release/vc_redist.x64.exe)**: muchas PC ya lo tienen. Sin él, PyTorch no abre.
+
+Qué tan rápido va depende de la tarjeta:
+
+| Tarjeta | Qué se instala |
+|---|---|
+| NVIDIA GTX 16xx, RTX 20xx o más nueva | CUDA 12.8 y TensorRT, lo más rápido. Ocupa cerca de 12 GB |
+| NVIDIA GTX 9xx o 10xx | CUDA 12.6, sin TensorRT: más lento. No se probó en una tarjeta de éstas |
+| Otra, o ninguna | Usa el procesador: funciona, pero mucho más lento |
+
+Si algo falla a la mitad, vuelve a abrir `instalar.cmd`: sigue con lo que falta.
 
 ## Qué cambió en la 1.9
 
@@ -53,6 +66,8 @@ Se ponen como variables de entorno antes de abrir el programa:
 | `MR_CAJAS` | `esquinas` vuelve a las cajas anteriores en los videos guardados | mr |
 | `MR_SEGUIR` | Qué tan pegada va la caja. Menos = más suave y con más retraso | 0.16 |
 | `MR_SIN_CARAS` | `1` apaga la base de caras de la app del celular conectada a la PC | 0 |
+| `MR_BOVEDA` | Carpeta de notas (por ejemplo de Obsidian) donde `iniciar_celular.cmd` copia cada minuto los eventos, los nombres de caras, las grabaciones y las cámaras. Tiene que existir. Si está en OneDrive u otra nube, se sube | apagada |
+| `MR_GUARDAR_CUADROS` | `1` guarda en `datos_celular/` fotos sin marcas de lo que ve la cámara, para entrenar con ellas: hasta una cada 2 segundos y 40,000 en total | 0 |
 
 ## Pruebas
 
@@ -65,6 +80,9 @@ Las de `pruebas/banco_v18.py` necesitan MOT16, UA-DETRAC y VisDrone, que se desc
 ## Privacidad
 
 Todo se procesa en tu equipo. La app del celular no hace ninguna conexión después de cargarse. El asistente de la PC solo escucha dentro de la misma computadora. El reconocimiento de caras viene apagado y sus modelos no se incluyen.
+
+- **Apagado de fábrica:** copiar datos a una carpeta de notas (`MR_BOVEDA`) y guardar fotos de la cámara para entrenar (`MR_GUARDAR_CUADROS`). Solo se prenden si tú los pides.
+- **Encendido:** con una cámara en vivo, la PC guarda en `registros/` la hora y el tipo de cada objeto, y un recorte de imagen de los que se mueven. No sale de tu equipo y puedes borrar esa carpeta cuando quieras.
 
 Úsalo en tus propias cámaras y avisa a las personas que graba. No sigas a nadie sin su permiso.
 

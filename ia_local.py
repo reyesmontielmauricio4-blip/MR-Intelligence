@@ -14,8 +14,10 @@ import atexit
 import base64
 import csv
 import glob
+import http.client
 import json
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -37,6 +39,10 @@ MINIMO_GPU_MB = 2600          # memoria de video libre para usar la gráfica; co
 REGLAS = ("Eres MR, el asistente de un sistema de cámaras de seguridad que corre en la computadora del dueño. Contestas en español de "
           "México, corto y claro, con frases simples. Usas solo los datos o la imagen que te dan: si algo no viene ahí, dices que no lo "
           "sabes. No inventas nombres, no adivinas quién es una persona ni sus intenciones.")
+
+
+class IAFallo(RuntimeError):
+    """La IA local no pudo contestar. El texto ya viene listo para mostrarse; nunca se guarda como si fuera una respuesta."""
 
 
 def _archivos():
@@ -82,6 +88,7 @@ def _amarrar(p):
 class _Servidor:
     def __init__(self):
         self.p, self.url, self.clave, self.trabajo, self.candado, self.uso, self.en_gpu = None, "", "", None, threading.RLock(), 0.0, False
+        self.cerrando = False                                 # la app se está cerrando: no volver a abrir la IA
 
     def vivo(self):
         return self.p is not None and self.p.poll() is None
@@ -95,6 +102,8 @@ class _Servidor:
             if not a:
                 return False
             for gpu in ((True, False) if _gpu_libre() >= MINIMO_GPU_MB else (False,)):
+                if self.cerrando:
+                    return False
                 if self._abrir(a, gpu):
                     threading.Thread(target=self._vigilar, daemon=True).start()
                     return True
@@ -114,6 +123,8 @@ class _Servidor:
         env = dict(os.environ, LLAMA_API_KEY=self.clave)
         env.pop("CUDA_VISIBLE_DEVICES", None)
         os.makedirs(os.path.join(AQUI, "app_datos"), exist_ok=True)
+        if self.cerrando:
+            return False
         with open(os.path.join(AQUI, "app_datos", "ia_local.log"), "wb") as reg:
             self.p = subprocess.Popen(orden, stdout=reg, stderr=reg, stdin=subprocess.DEVNULL, env=env, cwd=os.path.dirname(ex), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.trabajo = _amarrar(self.p)
@@ -160,7 +171,18 @@ class _Servidor:
 
 
 _S = _Servidor()
-atexit.register(_S.apagar)
+
+
+def _salir():
+    """Al cerrar la app no se espera el candado: hablar() lo tiene tomado mientras la IA piensa (hasta 4 minutos) y el
+    proceso se quedaba vivo, sin ventana y con la gráfica ocupada."""
+    _S.cerrando = True
+    p = _S.p
+    if p is not None and p.poll() is None:
+        p.kill()
+
+
+atexit.register(_salir)
 
 
 def _ollama():
@@ -178,27 +200,35 @@ def modelo():
 
 
 def _generar(prompt, imagen=None, largo=260):
+    """Texto de la IA local. Si no pudo, lanza IAFallo con un mensaje simple (el error original va en __cause__)."""
     if _archivos():
         partes = prompt if imagen is None else [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + imagen}}, {"type": "text", "text": prompt}]
         try:
             t = _S.hablar([{"role": "system", "content": REGLAS}, {"role": "user", "content": partes}], largo)
-        except (OSError, ValueError, KeyError) as e:
-            return f"La IA local no respondió ({e}). Vuelve a intentarlo."
+        except (OSError, ValueError, LookupError, http.client.HTTPException) as e:
+            raise IAFallo("La IA local no respondió. Vuelve a intentarlo.") from e
         if t is None:
-            return "La IA local no pudo abrir. El motivo está en app_datos/ia_local.log."
-        return t.split("</think>")[-1].strip() or "(la IA local no dijo nada)"
+            raise IAFallo("La IA local no pudo abrir. El motivo está en app_datos/ia_local.log.")
+        return _limpio(t)
     m = _ollama()
     if m is None:
-        return "Falta la IA local. Ejecuta instalar.cmd para bajarla."
+        raise IAFallo("Falta la IA local. Ejecuta instalar.cmd para bajarla.")
     datos = {"model": m, "system": REGLAS, "prompt": prompt, "stream": False, "think": False, "keep_alive": 0, "options": {"temperature": 0.3, "num_predict": largo}}
     if imagen is not None:
         datos["images"] = [imagen]
     try:
         with urllib.request.urlopen(urllib.request.Request(OLLAMA + "/api/generate", json.dumps(datos).encode(), {"Content-Type": "application/json"}), timeout=180) as r:
             t = json.loads(r.read()).get("response") or ""
-    except (OSError, ValueError) as e:
-        return f"La IA local no respondió ({e})."
-    return t.split("</think>")[-1].strip() or "(la IA local no dijo nada)"
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        raise IAFallo("La IA local no respondió. Vuelve a intentarlo.") from e
+    return _limpio(t)
+
+
+def _limpio(t):
+    t = t.split("</think>")[-1].strip()
+    if not t:
+        raise IAFallo("La IA local no dijo nada. Vuelve a intentarlo.")
+    return t
 
 
 def _jpg(frame, lado=768):
@@ -210,11 +240,12 @@ def _jpg(frame, lado=768):
 
 def datos_del_dia(dia=None):
     """Lo que pasó en el día, contado por el programa (la IA no cuenta: solo lo explica). None si no hay nada."""
-    ruta = os.path.join(AQUI, "registros", f"eventos_{(dia or date.today()):%Y-%m-%d}.csv")
+    dia = f"{(dia or date.today()):%Y-%m-%d}"
+    ruta = os.path.join(AQUI, "registros", f"eventos_{dia}.csv")
     if not os.path.exists(ruta):
         return None
     with open(ruta, encoding="utf-8") as f:
-        filas = list(csv.DictReader(f))
+        filas = [r for r in csv.DictReader(f) if (r.get("hora") or "")[:10] == dia]   # hay archivos viejos con dos días mezclados
     if not filas:
         return None
     aparecen = [r for r in filas if r["evento"] == "aparece"]
@@ -250,22 +281,29 @@ def en_pantalla(info):
     return "; ".join(f"{c}: {n} en total, {m[c] or 'ninguno'} moviéndose y {n - m[c] or 'ninguno'} sin moverse" for c, n in t.most_common())
 
 
-VER = ("ves", "ve ", "hay en", "imagen", "color", "describe", "ropa", "lleva", "haciendo", "hacen", "parece", "lugar", "donde", "dónde", "mira", "foto")
+# preguntas sobre la imagen. Siempre desde el principio de la palabra: buscando pedazos, «breve», «nueve», «aves», «jueves» y «aparecen» lo parecían
+VER = re.compile(r"\b(?:(?:ves|ve|a?d[oó]nde|haciendo|hacen)\b|imagen|color|describ|descríb|ropa|vestid|lleva|parece|lugar|mira|foto|hay en\b)")
 
 
 def preguntar(texto, info=None, frame=None):
-    """Pregunta libre. Los números salen del rastreador y del registro; la imagen solo se manda si la pregunta es sobre cómo se ve algo."""
+    """Pregunta libre. Los números salen del rastreador y del registro; la imagen solo se manda si la pregunta es sobre cómo se ve algo
+    o si hay video pero el rastreador no lo está contando (un celular o cámara del servidor, o los primeros segundos de una cámara)."""
     texto = " ".join(str(texto).split())[:400]
     if not texto:
         return "Escribe una pregunta."
-    ver = frame is not None and any(p in texto.lower() + " " for p in VER)
-    d = {"ahora mismo en la cámara": en_pantalla(info) if info else "no hay ninguna cámara ni video abierto"}
-    if not ver:
-        d.update({"en todo el día de hoy": datos_del_dia() or "sin eventos", "hora actual": time.strftime("%H:%M")})
-    return _generar(f"DATOS (exactos, contados por el sistema): {json.dumps(d, ensure_ascii=False)}\n\nPREGUNTA: {texto}\n\nContesta en 1 a 3 frases." +
-                    (" Para cantidades usa los DATOS; para cómo se ven las cosas usa la imagen." if ver else ""), _jpg(frame) if ver else None, 180)
+    sin_conteo = frame is not None and not info
+    ver = sin_conteo or (frame is not None and bool(VER.search(texto.lower())))
+    d = {"ahora mismo en la cámara": en_pantalla(info) if info else "hay video en pantalla, sin conteo disponible" if sin_conteo else "no hay ninguna cámara ni video abierto",
+         "en todo el día de hoy": datos_del_dia() or "sin eventos", "hora actual": time.strftime("%H:%M")}
+    como = (" Lo que se ve ahora míralo en la imagen; si te piden una cantidad de ahora, cuéntala ahí y di que es aproximada." if sin_conteo else
+            " Para cantidades usa los DATOS; para cómo se ven las cosas usa la imagen." if ver else "")
+    return _generar(f"DATOS (exactos, contados por el sistema): {json.dumps(d, ensure_ascii=False)}\n\nPREGUNTA: {texto}\n\nContesta en 1 a 3 frases." + como,
+                    _jpg(frame) if ver else None, 180)
 
 
 if __name__ == "__main__":
     print("Modelo local:", modelo())
-    print(preguntar(" ".join(sys.argv[1:])) if sys.argv[1:] else resumir_eventos())
+    try:
+        print(preguntar(" ".join(sys.argv[1:])) if sys.argv[1:] else resumir_eventos())
+    except IAFallo as e:
+        print(e)
