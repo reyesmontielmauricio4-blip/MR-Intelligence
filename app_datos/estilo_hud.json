@@ -1,0 +1,15 @@
+{
+ "color_cuadro": "#D3D8DE",
+ "grosor_esquina": 1.35,
+ "largo_esquina": 0.16,
+ "contorno": false,
+ "relleno": 0,
+ "brillo": false,
+ "punto_familia": true,
+ "ficha_color": "#D3D8DE",
+ "ficha_texto": "#0B0E12",
+ "ficha_fondo": 135,
+ "ficha_tam": 7,
+ "segunda_linea_max": 3,
+ "ficha_minima": true
+}

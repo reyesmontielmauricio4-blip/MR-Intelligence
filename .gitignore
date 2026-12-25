@@ -1,0 +1,26 @@
+# datos privados, grabaciones y claves: nunca se suben
+app_datos/*
+!app_datos/icono_mr.png
+!app_datos/icono_mr.ico
+!app_datos/logo_ojo.png
+!app_datos/logo_completo.png
+!app_datos/estilo_hud.json
+certs/
+registros/
+datos*/
+videos/
+runs/
+entrenamientos/
+*.pem
+*.key
+*.keystore
+.env
+# modelos convertidos para cada equipo y descargas
+*.engine
+*.onnx
+*.pt
+!modelos/mr_v18.pt
+modelos/activo.json
+v18/cache/
+.venv/
+__pycache__/

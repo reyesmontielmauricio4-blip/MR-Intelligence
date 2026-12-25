@@ -1,0 +1,16 @@
+# MR Intelligence: dependencias (probado en Windows 11 con Python 3.12)
+# torch y torchvision se instalan aparte (instalar.cmd elige CUDA o procesador)
+ultralytics==8.4.245
+opencv-python==5.1.0.95
+numpy==2.5.4
+scipy==1.18.1
+lap==0.5.14
+PySide6==6.12.1               # app de escritorio
+Flask==3.1.3                  # app del celular
+cryptography==51.0.1          # certificado HTTPS local de la app del celular
+pillow==13.0.0
+imageio-ffmpeg==0.8.2         # guardar videos en H.264
+qrcode==8.3.1                 # QR para conectar el celular
+requests==2.34.2
+motmetrics==1.4.0             # pruebas (MOT16 / UA-DETRAC)
+yt-dlp==2026.12.12            # opcional: analizar YouTube en vivo
