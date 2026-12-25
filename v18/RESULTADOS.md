@@ -4,7 +4,7 @@ Medido el 24 de diciembre de 2026 en una RTX 5060 de 8 GB. Todo se puede repetir
 
 ## Detección
 
-Fotos que no se usaron para entrenar ni para elegir la v1.8.
+Fotos que no se usaron para entrenar. Las de General, Personas y Dron tampoco se usaron para elegir la v1.8; en Noche, una parte sí pudo coincidir con las de elegir.
 
 | Modelo | General | Personas | Dron | Noche | Tiempo por cuadro a 1280 px |
 |---|---|---|---|---|---|

@@ -13,7 +13,7 @@ Versión **1.8** · Windows 10/11 · funciona mejor con tarjeta NVIDIA
 3. Abre `instalar.cmd`. Instala todo en la misma carpeta y, si tienes tarjeta NVIDIA, convierte el modelo para ella.
 4. Abre `iniciar.cmd`.
 
-Sin tarjeta NVIDIA también funciona, pero mucho más lento.
+La instalación tarda unos minutos y ocupa cerca de 10 GB con tarjeta NVIDIA. Sin tarjeta NVIDIA también funciona, pero mucho más lento.
 
 ## Usar
 
