@@ -52,10 +52,12 @@ h2 { font-size: clamp(1.5rem, 3vw, 2.1rem); font-weight: 600; letter-spacing: -.
 .que h3 { font-size: 1.1rem; font-weight: 600; margin-bottom: 4px }
 .que p { color: #cbd3da }
 .tabla { overflow-x: auto }
-table { border-collapse: collapse; width: 100%; min-width: 520px; font-variant-numeric: tabular-nums }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums }
 th, td { text-align: left; padding: 11px 16px 11px 0; border-bottom: 1px solid #a9b4be2e }
 th { color: var(--acero); font-weight: 500 }
-td:last-child { font-weight: 600 }
+td { white-space: nowrap }
+td:last-child { font-weight: 600; padding-right: 0 }
+.tabla + .chico { margin-top: 16px }
 footer { padding: 70px var(--m) 50px; color: var(--acero); font-size: .96rem }
 footer p { max-width: 76ch }
 @media (max-width: 700px) { .dicho { grid-template-columns: 1fr; gap: 18px; padding-bottom: 22px } .iris { position: absolute; right: 20px; top: -96px } .equipos article + article { border-left: 0; border-top: 1px solid #a9b4be40; padding-left: 0 } main > section { padding-top: 48px } }
@@ -90,7 +92,10 @@ footer p { max-width: 76ch }
       <div><h3>En la PC, contesta preguntas</h3><p>Trae una IA de lenguaje pequeña. Pregúntale qué ve la cámara o qué pasó en el día, sin conexión.</p></div>
     </div>
   </section>
-  <!--RESULTADOS-->
+  <section id="resultados"><h2>Cuánto mejoró la versión de PC</h2>
+    <div class="tabla" tabindex="0" role="region" aria-label="Resultados de la 1.8 y la 1.9"><table><thead><tr><th scope="col">Prueba</th><th scope="col">1.8</th><th scope="col">1.9</th></tr></thead><tbody><tr><th scope="row">Multitudes, video (MOTA)</th><td>52.5</td><td>60.0</td></tr><tr><th scope="row">Personas que encuentra en multitudes</th><td>66 %</td><td>72 %</td></tr><tr><th scope="row">Dron, vuelo simulado (MOTA)</th><td>56.9</td><td>61.1</td></tr><tr><th scope="row">Cámaras de tráfico (MOTA)</th><td>88.9</td><td>89.0</td></tr><tr><th scope="row">Fotos de noche (mAP)</th><td>0.291</td><td>0.379</td></tr><tr><th scope="row">Fotos en general (mAP)</th><td>0.523</td><td>0.568</td></tr></tbody></table></div>
+    <p class="chico">En todas, más alto es mejor. Las dos versiones pasaron por las mismas pruebas en la misma computadora. El dron y la noche son simulados. La app del celular usa un modelo más pequeño, así que estos números no son los suyos. <a href="https://github.com/reyesmontielmauricio4-blip/MR-Intelligence/blob/main/v19/RESULTADOS.md">Mediciones completas</a>, incluido lo que empeoró.</p>
+  </section>
 </main>
 <footer><p>MR Intelligence es software libre con licencia AGPL-3.0. Úsala en lugares donde tengas derecho a grabar y avisa a las personas cuando corresponda. La app del celular no reconoce quién es alguien: solo que es una persona.</p><p style="margin-top:12px">La escena de la portada es una de las ciudades 3D hechas para entrenar el modelo; las marcas son detecciones reales. Tipografía Saira, de Omnibus-Type (licencia OFL). <a href="app/LICENCIAS.txt">Licencias completas</a>.</p></footer>
 <script>
