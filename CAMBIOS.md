@@ -1,5 +1,13 @@
 # Cambios
 
+## 1.9.5 (25 de diciembre de 2026)
+
+**Modelo nuevo en la PC**
+- D-FINE-X reemplaza a YOLO26l. Gana en multitudes, dron, noche y fotos en general, y empata en cámaras de tráfico. Tarda 15 ms por cuadro en una RTX 5060.
+- La caja de una persona abarca el cuerpo completo aunque algo la tape.
+- Se entrenó 6.6 horas con COCO, VisDrone, CrowdHuman, UA-DETRAC y 2,400 fotos de ciudades 3D.
+- La caja se ajusta un poco menos que antes en personas (0.766 contra 0.799) y en dron cambia más de número (42 contra 34).
+
 ## 1.9.4 (25 de diciembre de 2026)
 
 **Privacidad**

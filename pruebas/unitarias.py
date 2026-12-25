@@ -436,7 +436,7 @@ def persona_bien_vista_no_se_pierde_por_un_cuerpo_flojo():
         d = D.DetectorMR.__new__(D.DetectorMR); d.ruta, d.h, d.w, d._parado = "", 736, 1280, False
         d.red = lambda x: np.array([[.5, .5, .1, .40, .90, 0], [.5, .5, .1, .42, flojo, 80]], np.float32)
         r = d.predict(np.zeros((720, 1280, 3), np.uint8), conf=0.10, classes=[0])[0].boxes.data.cpu().numpy()
-        assert len(r) == 1 and r[0, 4] > 0.89, (flojo, r)
+        assert len(r) == 1 and r[0, 4] > 0.89 ** D.ESCALA, (flojo, r)
 
 
 @prueba
@@ -613,7 +613,7 @@ def el_juez_cuenta_a_las_personas_inventadas():
 
         def app(s, nivel):
             d = D.DetectorMR.__new__(D.DetectorMR); d.ruta, d.h, d.w, d._parado = "", 640, 640, False
-            d.red = lambda x: np.array([[.5, .5, .2, .4, .1, 0], [.5, .5, .2, .4, .6 if x[0, 0, 0] < 102 else .45, 80]], np.float32)
+            d.red = lambda x: np.array([[.5, .5, .2, .4, .1, 0], [.5, .5, .2, .4, (.6 if x[0, 0, 0] < 102 else .45) ** (1 / D.ESCALA), 80]], np.float32)
             return lambda im: d.predict(im, conf=.1, classes=[0])[0].boxes.data.cpu().numpy()
         try:
             J.fotos, J.como_app = lambda c, tam: L, app

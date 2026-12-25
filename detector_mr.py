@@ -20,7 +20,6 @@ NOMBRES = ("person bicycle car motorcycle airplane bus train truck boat traffic_
            "cell_phone microwave oven toaster sink refrigerator book clock vase scissors teddy_bear hair_drier toothbrush").split()
 ES_DFINE = re.compile(r"^mr_v(19|2\d)")
 # perillas para decidir en el banco con el modelo final; de fábrica todo queda como estaba
-UNO_A_UNO = os.environ.get("MR_UNO_A_UNO", "0") == "1"      # cada cuerpo completo reemplaza a UNA sola caja visible (la más parecida), no a todas las que se le parecen
 JUNTAR = 0.7                                                # dos cajas que se enciman más que esto son el mismo objeto
 JUNTAR_PER = float(os.environ.get("MR_JUNTAR_PER", JUNTAR))  # lo mismo entre dos personas: en multitud los cuerpos completos sí se enciman (probar 0.85 a 0.9)
 
@@ -43,9 +42,16 @@ def medidas(ruta):
     return (int(m[2]), int(m[1])) if m else (640, 640)
 
 
-def cuerpos(r, cerca=0.45, dentro=0.8):
+# D-FINE reparte su confianza más arriba que YOLO. Con esta potencia los umbrales del motor valen lo mismo para los dos.
+# Medido el 25 dic con el motor completo, un solo valor para todo: personas MOTA 32.5 -> 60.0, cámaras 74.7 -> 89.0, dron 61.2 -> 60.9
+# con más precisión (81 -> 94 %). Se eligió 1.6; con 1.9 y 2.2 dron baja a 57.
+ESCALA = float(os.environ.get("MR_ESCALA", "1.6"))
+
+
+def cuerpos(r, cubre=0.6, floja=0.35):
     """Cambia la caja visible de cada persona (clase 0) por la del cuerpo completo (clase 80). r: centro-tamaño, confianza, clase.
-    Una persona que solo salió como visible se conserva; si ya está dentro de un cuerpo completo parecido, sobra."""
+    La visible sobra si un cuerpo la cubre en un 60 %. Si ese cuerpo es mucho menos seguro que ella, el que sobra es el cuerpo:
+    así una persona bien vista nunca desaparece por un cuerpo dudoso."""
     c = r[r[:, 5] == 80].copy()
     v = r[r[:, 5] == 0]
     otros = r[(r[:, 5] != 80) & (r[:, 5] != 0)]
@@ -54,22 +60,9 @@ def cuerpos(r, cerca=0.45, dentro=0.8):
         e = lambda x: np.c_[x[:, :2] - x[:, 2:4] / 2, x[:, :2] + x[:, 2:4] / 2]
         a, b = e(v), e(c)
         i = np.clip(np.minimum(a[:, None, 2:], b[None, :, 2:]) - np.maximum(a[:, None, :2], b[None, :, :2]), 0, None).prod(2)
-        av, ac = v[:, 2] * v[:, 3], c[:, 2] * c[:, 3]
-        iou = i / np.maximum(av[:, None] + ac[None] - i, 1e-9)
-        # mismo dueño: se parecen mucho, o la visible queda dentro, con ancho parecido y la cabeza a la misma altura
-        alto = np.abs(a[:, None, 1] - b[None, :, 1]) < 0.12 * c[None, :, 3]
-        ancho = v[:, None, 2] > 0.5 * c[None, :, 2]
-        suyo = np.where((iou > cerca) | ((i > dentro * av[:, None]) & alto & ancho), iou, 0)
-        if UNO_A_UNO:                                        # de la pareja más parecida a la menos
-            solo = np.zeros_like(suyo)
-            while suyo.max() > 0:
-                x, y = np.unravel_index(suyo.argmax(), suyo.shape)
-                solo[x, y], suyo[x], suyo[:, y] = suyo[x, y], 0, 0
-            suyo = solo
-        # el cuerpo se queda con la confianza más alta de las dos: con la floja del cuerpo, una persona bien vista no llegaba a aparecer
-        con = suyo.any(1)
-        np.maximum.at(c[:, 4], suyo[con].argmax(1), v[con, 4])
-        v = v[~con]
+        tapa = i >= cubre * np.maximum(v[:, 2] * v[:, 3], 1e-12)[:, None]
+        con = (tapa & (c[None, :, 4] >= floja * v[:, None, 4])).any(1)
+        c, v = c[~(tapa & ~con[:, None]).any(0)], v[~con]
     r = np.concatenate([c, v, otros])
     return r[(-r[:, 4]).argsort()]
 
@@ -119,7 +112,8 @@ class _TensorRT:
         import torch
         self.torch = torch
         with open(ruta, "rb") as f:
-            self.motor = trt.Runtime(trt.Logger(trt.Logger.ERROR)).deserialize_engine(f.read())
+            r = trt.Runtime(trt.Logger(trt.Logger.ERROR))
+            self.motor = (getattr(r, "deserialize_cuda_engine", None) or r.deserialize_engine)(f.read())      # TensorRT 11 le cambió el nombre
         if self.motor is None:
             raise RuntimeError(f"{os.path.basename(ruta)} no sirve en esta gráfica: vuelve a correr instalar_modelos.py --rehacer")
         self.ctx = self.motor.create_execution_context()
@@ -139,7 +133,7 @@ class _TensorRT:
             x = T.from_numpy(bgr).pin_memory().to("cuda", non_blocking=True)
             e = self.t[self.ent]
             e.copy_(x.permute(2, 0, 1).flip(0)[None].to(e.dtype).div_(255))
-            self.ctx.execute_async_v3(self.cola.cuda_stream_ptr)
+            self.ctx.execute_async_v3(self.cola.cuda_stream)
             nc = self.t["logits"].shape[-1]
             s, i = self.t["logits"][0].float().sigmoid().flatten().topk(400)
             r = T.cat([self.t["cajas"][0].float()[i // nc], s[:, None], (i % nc).float()[:, None]], 1).cpu()
@@ -200,9 +194,10 @@ class DetectorMR:
             return self._parado.predict(im, conf, classes)
         x, ex, ey = self._preparar(im)
         r = self.red(np.ascontiguousarray(x))
-        r = r[r[:, 4] >= conf]
+        r = r[r[:, 4] >= conf ** (1 / ESCALA)].copy()
         if self.cuerpo:
             r = cuerpos(r)
+        r[:, 4] **= ESCALA
         if classes is not None:
             r = r[np.isin(r[:, 5], classes)]
         c = r[:, :4].copy() * [self.w, self.h, self.w, self.h] * [ex, ey, ex, ey]

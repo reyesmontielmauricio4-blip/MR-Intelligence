@@ -11,10 +11,10 @@ LISTA = ['README.md', 'CAMBIOS.md', 'LICENSE', 'requirements.txt', 'requirements
          'app_datos/icono_mr.png', 'app_datos/icono_mr.ico', 'app_datos/logo_ojo.png', 'app_datos/logo_completo.png', 'app_datos/estilo_hud.json',
          *('pruebas/' + x for x in ('unitarias.py', 'banco_v18.py', 'banco_dibujo.py', 'banco_corredores.py', 'detrac.py', 'mot16.py', 'cruces.py')),
          *('v19/' + x for x in ('entrenar_dfine.py', 'entrenar_noche.cmd', 'dfine_mr.py', 'juez.py', 'errores.py', 'iguala.py', 'publicar.py', 'exportar_movil.py', 'catalogo_repos.py', 'mundo/mundo.py', 'mundo/bajar.py', 'movil/prueba.mjs')),
-         'v18/RESULTADOS.md', 'docs/resultados.png', 'docs/mundos.jpg', 'movil/index.html', 'movil/crear_apk.py']
+         'v18/RESULTADOS.md', 'v19/RESULTADOS.md', 'v19/calibrar.py', 'docs/resultados.png', 'docs/mundos.jpg', 'movil/index.html', 'movil/crear_apk.py']
 LISTA += [os.path.relpath(f, A).replace('\\', '/') for d in ('dfine', 'movil/app', 'movil/img') for f in glob.glob(f'{A}/{d}/**/*', recursive=True) if os.path.isfile(f) and '__pycache__' not in f]
 V19 = sorted(glob.glob(A + '/modelos/mr_v19.pth.*'))
-LISTA += [os.path.relpath(f, A).replace('\\', '/') for f in V19] or ['modelos/mr_v18.pt']
+LISTA += [os.path.relpath(f, A).replace('\\', '/') for f in V19] + ['modelos/mr_v18.pt']      # la v1.8 se queda para equipos sin TensorRT
 IGNORA = """# datos privados, grabaciones y claves: nunca se suben
 app_datos/*
 !app_datos/icono_mr.png

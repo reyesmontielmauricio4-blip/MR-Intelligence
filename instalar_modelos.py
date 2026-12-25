@@ -181,7 +181,8 @@ def ia_local():
 
 def main():
     rehacer = "--rehacer" in sys.argv
-    faltan = detector(rehacer) if juntar_partes() else detector_v18(rehacer)
+    # el detector de la 1.9 es grande: solo vale la pena con TensorRT. Sin él, el de la 1.8 va varias veces más rápido
+    faltan = detector(rehacer) if juntar_partes() and puede_tensorrt() else detector_v18(rehacer)
     nucleo_cpp()
     especies()
     if "--sin-ia" not in sys.argv:

@@ -2,8 +2,8 @@
 
   modelos/activo.json = {"rapido": "mr_v19_640x640.engine", "preciso": "mr_v19_1280x736.engine"}
 
-Si falta el archivo (o el modelo que nombra), se busca en este orden: MR v1.9 en TensorRT, MR v1.9 en ONNX (sirve en cualquier
-equipo), MR v1.8 y al final YOLO11m. Para cambiar de modelo basta con editar el JSON; para volver a lo de fábrica, borrarlo."""
+Si falta el archivo (o el modelo que nombra), se busca en este orden: MR v1.9 en TensorRT, MR v1.8 (más
+ligero, para equipos sin TensorRT), MR v1.9 en ONNX y al final YOLO11m. Para cambiar de modelo basta con editar el JSON; para volver a lo de fábrica, borrarlo."""
 import json
 import os
 import re
@@ -40,7 +40,7 @@ def modelo(nivel="preciso"):
         pedido = None
     s = TAM[nivel]
     v19 = {"rapido": "mr_v19_640x640", "preciso": "mr_v19_1280x736"}[nivel]
-    for n in (pedido, v19 + ".engine", v19 + ".onnx", f"mr_v18_{s}.engine", "mr_v18.pt", f"yolo11m_{s}.engine"):
+    for n in (pedido, v19 + ".engine", f"mr_v18_{s}.engine", "mr_v18.pt", v19 + ".onnx", f"yolo11m_{s}.engine"):
         ruta = os.path.join(CARPETA, n) if n else ""
         if n and os.path.isfile(ruta) and (not n.endswith(".engine") or hay_nvidia()):
             return ruta, tam(ruta, nivel)

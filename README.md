@@ -35,9 +35,19 @@ Si algo falla a la mitad, vuelve a abrir `instalar.cmd`: sigue con lo que falta.
 - **Cajas nuevas.** Más informativas y siempre por fuera de la persona. Con mucha gente se aligeran solas para que se vea la escena.
 - **IA de lenguaje integrada.** Pregúntale a la app de PC qué ve la cámara o qué pasó hoy. No necesita internet ni instalar nada aparte.
 - **Seguidor en C++.** Da las mismas respuestas que el de Python y es 40 veces más rápido. El mismo código corre en el celular.
-- **Detector nuevo en camino.** D-FINE-X, un transformer, se está entrenando con fotos reales y ciudades 3D. Mientras tanto la PC usa el modelo de la 1.8.
+- **Detector nuevo.** D-FINE-X, un transformer, reemplaza a YOLO en la PC. Se entrenó con fotos reales y ciudades 3D de dron, tráfico y multitudes. En equipos sin tarjeta NVIDIA compatible con TensorRT se usa el de la 1.8, que es más ligero.
+- **Cuerpo completo.** Si algo tapa a una persona, la caja abarca todo su cuerpo.
 
-La lista completa está en [CAMBIOS.md](CAMBIOS.md) y las mediciones del modelo, con cómo repetirlas, en [v18/RESULTADOS.md](v18/RESULTADOS.md).
+| Medido con el programa completo | 1.8 | 1.9 |
+|---|---|---|
+| Multitudes (MOTA, MOT16) | 52.5 | **60.0** |
+| Personas que encuentra | 66 % | **72 %** |
+| Dron, vuelo simulado (MOTA) | 56.9 | **61.1** |
+| Cámaras de tráfico (MOTA) | 88.9 | 89.0 |
+| Fotos de noche (mAP) | 0.291 | **0.379** |
+| Fotos en general (mAP) | 0.523 | **0.568** |
+
+La lista completa está en [CAMBIOS.md](CAMBIOS.md) y las mediciones, con cómo repetirlas, en [v19/RESULTADOS.md](v19/RESULTADOS.md).
 
 ## Usar en la PC
 
@@ -50,7 +60,7 @@ La lista completa está en [CAMBIOS.md](CAMBIOS.md) y las mediciones del modelo,
 
 ## Qué falla todavía
 
-- **Multitudes:** se le escapa cerca de un tercio de las personas, sobre todo las tapadas, y a veces le cambia el número a alguien que se tapó.
+- **Multitudes:** se le escapa más de una cuarta parte de las personas, sobre todo las muy tapadas, y a veces le cambia el número a alguien que se tapó.
 - **Dron:** se midió con vuelos simulados sobre fotos reales, no con video de un dron. Los objetos de menos de unos 14 px casi no se ven.
 - **Noche:** encuentra bastante menos que de día.
 - **Distancia y velocidad son aproximadas:** se calculan con la altura típica de cada tipo de objeto.
