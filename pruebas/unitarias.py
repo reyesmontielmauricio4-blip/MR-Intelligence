@@ -733,6 +733,25 @@ def reparar_regresa_las_estadisticas_que_no_caben_en_16_bits():
             raise AssertionError("aceptó unos pesos que no debía")
 
 
+@prueba
+def la_caja_es_la_misma_en_pc_y_celular():
+    """reticula.py y movil/app/reticula.js dibujan las mismas esquinas: lejos dos, muy cerca o fijado cuatro."""
+    import json, shutil, subprocess
+    import reticula as RT
+    casos = [((100, 100, 130, 180), False), ((100, 100, 200, 300), False), ((50, 60, 250, 500), False), ((100, 100, 200, 300), True), ((5, 5, 15, 20), False)]
+    assert [len(RT.forma(c, 1.0, f)["esquinas"]) for c, f in casos] == [2, 2, 4, 4, 2]
+    if not shutil.which("node"):
+        return
+    js = """const { reticula } = await import("file:///" + process.argv[1]); const S = [];
+    for (const [[x, y, R, B], fijo] of JSON.parse(process.argv[2])) { let P = []; const c = new Proxy({ globalAlpha: 1, moveTo(a, b) { P.push([[a, b]]); }, lineTo(a, b) { P.at(-1).push([a, b]); } }, { get: (o, k) => k in o ? o[k] : () => { }, set: (o, k, v) => (o[k] = v, true) }); reticula(c, x, y, R - x, B - y, 1, { color: "#fff", fijo }); S.push(P); }
+    console.log(JSON.stringify(S));"""
+    r = subprocess.run(["node", "--input-type=module", "-e", js, os.path.join(AQUI, "movil", "app", "reticula.js").replace("\\", "/"), json.dumps(casos)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr[-400:]
+    for (c, f), d in zip(casos, json.loads(r.stdout)):
+        p = RT.forma(c, 1.0, f)["esquinas"]
+        assert len(p) == len(d) and all(abs(a - b) < 1e-6 for e, g in zip(p, d) for u, v in zip(e, g) for a, b in zip(u, v)), (c, f)
+
+
 if __name__ == "__main__":
     for n in OK:
         print("  ok   ", n)

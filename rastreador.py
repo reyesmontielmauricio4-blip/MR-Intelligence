@@ -100,7 +100,7 @@ GRIS_HUD = (222, 216, 211)   # gris claro de los instrumentos (BGR)
 FAMILIA = {"persona": "PER", "coche": "VEH", "camion": "VEH", "moto": "VEH", "bicicleta": "VEH",
            "perro": "ANI", "gato": "ANI", "animal": "ANI", "ave": "AIR", "avion": "AIR"}
 # estilo de cajas (19 dic): CAJAS_SIMPLES = caja completa sin ficha, azul para personas/animales, amarillo para el resto
-# v1.9 (24 dic, pedido de Mau): "mr" = retícula propia (reticula.py), tecnológica pero sin tapar la escena; se aligera sola en multitudes
+# v1.9 (24 dic, pedido de Mau): "mr" = retícula propia (reticula.py), tecnológica pero sin tapar la escena: dos esquinas finas por objeto
 CAJAS = os.environ.get("MR_CAJAS", "mr")
 CAJAS_SIMPLES = CAJAS == "simples"   # (19 dic tarde: Mau pidió regresar a las esquinas)
 SERES_VIVOS_CAJA = {"persona", "perro", "gato", "animal", "ave"}
@@ -1235,12 +1235,11 @@ class Motor:
                 self._ocupado = [(0, 0, pin_v.g(220), pin_v.g(70))]   # la barra de inteligencia
                 ver = sorted(visibles, key=lambda q: q.caja[1])
                 cajas_v = [caja_dibujo(q) for q in ver]
-                self._nivel = RT.nivel_para(len(ver), getattr(self, "_nivel", None))
                 for p, cd, det in zip(ver, cajas_v, RT.atras(cajas_v)):
                     if p.id == self.lock:
                         continue
                     if CAJAS == "mr":
-                        RT.dibujar_cv(vista, pin_v, cd, RT.color(p.clase), p.id, p.conf_media or p.conf, self._nivel, tuple(p.velocidad) if p.activo else None, det)
+                        RT.dibujar_cv(vista, pin_v, cd, RT.color(p.clase), det)
                         continue
                     color = self._color(p)
                     if CAJAS_SIMPLES:   # pedido de Mau (19 dic): caja completa sin texto; azul = seres vivos, amarillo = vehículos

@@ -66,6 +66,8 @@ public class Principal extends Activity {
         final Principal a; Puente(Principal p) { a = p; }
         /** ¿La página estaba usando la gráfica cuando se cerró? commit() lo escribe en el disco al momento. */
         @JavascriptInterface public void ponViva(boolean v) { a.getSharedPreferences("mr", 0).edit().putBoolean("viva", v).commit(); }
+        @JavascriptInterface public void ponTam(int v) { a.getSharedPreferences("mr", 0).edit().putInt("tam", v).commit(); }
+        @JavascriptInterface public int quedoTam() { return a.getSharedPreferences("mr", 0).getInt("tam", 0); }
         @JavascriptInterface public boolean quedoViva() { return a.getSharedPreferences("mr", 0).getBoolean("viva", false); }
         @JavascriptInterface public boolean empezar(String n, String t) {
             try { boolean v = t.startsWith("video/"); ContentValues c = new ContentValues(); c.put(MediaStore.MediaColumns.DISPLAY_NAME, n); c.put(MediaStore.MediaColumns.MIME_TYPE, t); c.put(MediaStore.MediaColumns.RELATIVE_PATH, (v ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_DOWNLOADS) + "/MR Intelligence");

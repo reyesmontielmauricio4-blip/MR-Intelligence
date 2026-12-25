@@ -1,5 +1,14 @@
 # Cambios
 
+## 1.9.6 (25 de diciembre de 2026)
+
+**Cajas**
+- Un solo diseño en la PC, los videos y el celular: esquinas finas, sin flecha, marco ni número. Antes cambiaba según cuánta gente hubiera. En el celular, el número se puede encender en Ajustes.
+
+**Celular**
+- Las cajas van pegadas a quien se mueve. La app enseña cada imagen junto con sus propias cajas, cerca de una décima de segundo después. En las pruebas, la coincidencia con la persona subió de 77 % a 95 %.
+- Encuentra más gente: si el teléfono va sobrado, sube solo la resolución de la IA de 640 a 960 y 1280 px, y la baja si se alenta. En multitudes pasó de encontrar 25 % de las personas a 48 % con la resolución más alta.
+
 ## 1.9.5 (25 de diciembre de 2026)
 
 **Modelo nuevo en la PC**

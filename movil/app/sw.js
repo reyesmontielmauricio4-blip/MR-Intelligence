@@ -1,7 +1,7 @@
 // Guarda la app en el teléfono para abrirla sin internet y permite usar varios núcleos del procesador (COOP/COEP).
 // La IA (ort/ y modelos/, lo pesado) va aparte para que una actualización de la app no la borre. Su nombre lleva la huella de esos archivos:
 // si cambian, cámbiala también (v19/movil/prueba.mjs la revisa y dice cuál toca). V sube con cada versión, igual que VERSION en mr.js.
-const V = "mr-1.9.4", IA = "mr-ia-2bc542f4", BASE = ["./", "index.html", "mr.css", "mr.js", "reticula.js", "ia.js", "mr_seguidor.wasm", "manifest.webmanifest", "img/icono-192.png", "img/ojo.webp", "saira.woff2"];
+const V = "mr-1.9.6", IA = "mr-ia-2bc542f4", BASE = ["./", "index.html", "mr.css", "mr.js", "reticula.js", "ia.js", "mr_seguidor.wasm", "manifest.webmanifest", "img/icono-192.png", "img/ojo.webp", "saira.woff2"];
 const esIA = u => /\/(ort|modelos)\//.test(new URL(u, location.href).pathname);
 self.addEventListener("install", e => e.waitUntil(caches.open(V).then(c => c.addAll(BASE.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil((async () => {

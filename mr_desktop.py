@@ -506,7 +506,6 @@ class Lienzo(QWidget):
             muchos = len(self.info["objetivos"]) > 6
             self._ocupadas = [(r.left(), r.top(), r.left() + 900, r.top() + 44)]   # barra de instrumentos
             ver = sorted(self.info["objetivos"], key=lambda q: q["caja"][1])
-            self._nivel = RT.nivel_para(len(ver), getattr(self, "_nivel", None))
             for o, o["detras"] in zip(ver, RT.atras([q["caja"] for q in ver])):
                 if o["id"] == self.info.get("lock") and self.info.get("lock_hud"):
                     continue
@@ -590,8 +589,8 @@ class Lienzo(QWidget):
             if len(vistos) > 800:
                 vistos.clear()
             ent = min(1.0, (ahora - vistos.setdefault(o["id"], ahora)) / 0.26)
-            RT.dibujar_qt(p, (rc.left(), rc.top(), rc.right(), rc.bottom()), RT.color(o.get("clase")), o["id"], o.get("conf"), self._nivel,
-                          o.get("rumbo"), o.get("detras", False), entrada=1 - (1 - ent) ** 3, k=max(0.9, min(1.6, area.height() / 760)))
+            RT.dibujar_qt(p, (rc.left(), rc.top(), rc.right(), rc.bottom()), RT.color(o.get("clase")), o.get("detras", False),
+                          entrada=1 - (1 - ent) ** 3, k=max(0.9, min(1.6, area.height() / 760)))
             return
         n_obj = len(self.info["objetivos"]) if self.info else 0
         if n_obj > MULTITUD and o["id"] != (self.info or {}).get("lock"):

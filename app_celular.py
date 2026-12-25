@@ -1305,9 +1305,9 @@ function dibujar(t){
     const LS=[];
     for(const o of datos.objetivos){if(o.id===datos.lock&&cajas['L'])continue;const c=cajas[o.id];if(!c)continue;
       const b=paso(c);if(!c.t0)c.t0=performance.now();LS.push({o,c,x1:X(b[0]),y1:Y(b[1]),x2:X(b[2]),y2:Y(b[3])});}
-    LS.sort((a,b)=>a.y2-b.y2);nivelMR=nivelPara(LS.length,nivelMR);const TP=atras(LS),ahoraMR=performance.now();
-    LS.forEach(({o,c,x1,y1,x2,y2},i)=>{const ru=o.rumbo||[0,0],vivo=['persona','perro','gato','animal','ave'].includes(o.clase);
-      reticula(ctx,x1,y1,x2-x1,y2-y1,1,{color:vivo?'#5cc4ff':'#ffc53d',num:o.id,conf:o.conf,dx:ru[0],dy:ru[1],mueve:!!o.rumbo,edad:ahoraMR-c.t0,nivel:nivelMR,atras:TP[i]});
+    LS.sort((a,b)=>a.y2-b.y2);const TP=atras(LS),ahoraMR=performance.now();
+    LS.forEach(({o,c,x1,y1,x2,y2},i)=>{const vivo=['persona','perro','gato','animal','ave'].includes(o.clase);
+      reticula(ctx,x1,y1,x2-x1,y2-y1,1,{color:vivo?'#5cc4ff':'#ffc53d',edad:ahoraMR-c.t0,atras:TP[i]});
       if(o.cabeza)cabeza(ctx,x1+o.cabeza[0]*(x2-x1),y1+o.cabeza[1]*(y2-y1),x2-x1);});
     const L=datos.lock_hud,c=cajas['L'];
     if(L&&c){const b=paso(c);let x1=X(b[0]),y1=Y(b[1]),x2=X(b[2]),y2=Y(b[3]);const m=4;
@@ -1414,7 +1414,7 @@ function cargarEventos(){fetch('/eventos').then(r=>r.json()).then(f=>{
 def _reticula_js():
     """La misma retícula de la app independiente del celular (movil/app/reticula.js): un solo dibujo para todas las apps."""
     with open(os.path.join(AQUI, "movil", "app", "reticula.js"), encoding="utf-8") as f:
-        return f.read().replace("export ", "") + "\nlet nivelMR=null;\n"
+        return f.read().replace("export ", "")
 
 
 PAGINA = PAGINA.replace("/*RETICULA_MR*/", _reticula_js())

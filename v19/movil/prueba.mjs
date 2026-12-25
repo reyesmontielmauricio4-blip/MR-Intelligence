@@ -2,7 +2,7 @@
 // Luego, lo que falla en la calle: la página se cierra de golpe, la IA o la cámara dejan de contestar, se gira el teléfono, se cancela Compartir, sale otra versión.
 // MR_CASOS=reales o MR_CASOS=nuevos corre solo una mitad.
 import p from "puppeteer-core"; import fs from "fs"; import http from "http"; import path from "path"; import { createHash } from "crypto";
-const U = process.env.MR_URL || "http://localhost:8097/app/", aq = process.cwd(), dl = path.join(aq, "descargas"); fs.rmSync(dl, { recursive: true, force: true }); fs.mkdirSync(dl);
+const U = process.env.MR_URL || "http://127.0.0.1:8097/app/", aq = process.cwd(), dl = path.join(aq, "descargas"); fs.rmSync(dl, { recursive: true, force: true }); fs.mkdirSync(dl);
 const b = await p.launch({ executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: true, userDataDir: path.join(aq, "perfil" + Date.now()), args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${path.join(aq, "cam.y4m")}`, "--enable-unsafe-webgpu", "--autoplay-policy=no-user-gesture-required"] });
 const esp = ms => new Promise(r => setTimeout(r, ms)); let mal = 0; const ok = (n, v, x = "") => { console.log(v ? "BIEN" : "MAL ", n, x); if (!v) mal++; };
 async function abre(q = "") { const g = await b.newPage(); g.er = []; g.on("pageerror", e => g.er.push(String(e))); await g.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await g.goto(U + q); await esp(2500); await g.waitForFunction(() => window.MR && MR.equipo, { timeout: 40000 }); return g; }
@@ -38,9 +38,11 @@ const FALSO = () => {
   window.Worker = class {
     constructor() { P.ia = this; } terminate() { }
     dice(m) { setTimeout(() => this.onmessage({ data: m }), 5); }
-    cajas(id) { this.dice({ t: "cajas", id, A: null, ms: 8, o: new Float32Array([.3 * P.w, .2 * P.h, .7 * P.w, .8 * P.h, 1, .9, 0, 0, 0, 0]) }); }
+    cajas(id) { setTimeout(() => this.manda(id), P.demora ?? 0); }
+    manda(id) { this.dice({ t: "cajas", id, A: null, ms: P.ms ?? 8, o: new Float32Array([.3 * P.w, .2 * P.h, .7 * P.w, .8 * P.h, 1, .9, 0, 0, 0, 0]) }); }
     postMessage(m) {
       if (m.t === "inicio" || m.t === "modelo") { const via = m.forzar === "cpu" || P.sinGrafica ? "wasm" : "webgpu"; P.pedidos.push({ modelo: m.modelo, forzar: m.forzar }); this.dice({ t: "abriendo", via }); this.dice(P.sinModelo === m.modelo ? { t: "falla" } : { t: "lista", equipo: via === "wasm" ? "procesador, 1 hilo" : "gráfica", modelo: m.modelo }); }
+      if (m.t === "tamano") (P.tams ??= []).push(m.v);
       if (m.t === "cuadro") { m.bmp.close(); if (P.modo === "bien") this.cajas(m.id); else P.debe = m.id; }
     }
   };
@@ -67,6 +69,21 @@ const G1 = () => ({ ...P.pedidos[0], viva: P.lee("viva"), gpu: P.lee("gpu"), bot
   g = await nueva({ cx }); e = await dato(g, G1); ok("si se cae usando la gráfica, abre con el procesador", e.forzar === "cpu" && e.gpu.e === "no" && e.boton === "Probar la gráfica otra vez" && /se cerró sola/.test(e.equipo), JSON.stringify(e));
   await camara(g); await toca(g, "#b-ajustes"); await Promise.all([g.waitForNavigation(), g.click("#b-grafica")]); await g.waitForFunction(() => window.MR && MR.equipo); e = await dato(g, G1); ok("  y se puede probar otra vez", e.forzar == null && e.gpu.e === "", JSON.stringify(e));
   await camara(g); const bien = await hasta(g, () => P.lee("gpu").e === "bien", 6000); await revienta(g); g = await nueva({ cx }); const una = await dato(g, G1); await esp(100); await revienta(g); g = await nueva({ cx }); const dos = await dato(g, G1); ok("gráfica que ya servía: aguanta una caída, no dos", bien && una.forzar == null && dos.forzar === "cpu", `${una.gpu.caidas} -> ${dos.gpu.e}`); await cx.close();
+}
+{ // resolución: sube si el teléfono va sobrado, baja si se alenta, y no regresa a la que cerró la página
+  const HD = () => { P.w = 720; P.h = 1280; }; let g = await nueva({ ini: HD }); const cx = g.cx; await camara(g); const sube = await hasta(g, () => MR.estado.tamano === 1280, 9000), en = await dato(g, () => P.tams.join()); await g.evaluate(() => P.ms = 150); const baja = await hasta(g, () => MR.estado.tamano === 960, 5000);
+  ok("resolución: sube con teléfono rápido y baja si se alenta", sube && en === "960,1280" && baja, en); await revienta(g); g = await nueva({ cx, ini: HD }); let e = await dato(g, G1); ok("  si se cierra con más resolución, sigue en la gráfica con menos", e.forzar == null && e.gpu.tope === 0 && e.gpu.tam === 0, JSON.stringify(e.gpu));
+  await camara(g); await esp(3500); e = await dato(g, () => MR.estado.tamano); ok("  y ya no sube", e === 640, e);
+  await g.evaluate(() => { const q = P.lee("gpu"); Object.assign(q, { tam: 1, tope: 1 }); localStorage.setItem("mr.gpu", JSON.stringify(q)); }); await revienta(g); g = await nueva({ cx, ini: HD }); e = await dato(g, G1); ok("  dos cierres por resolución no apagan la gráfica", e.forzar == null && e.gpu.tope === 0 && !e.gpu.caidas, JSON.stringify(e.gpu)); await cx.close();
+  g = await nueva({ ini: "addEventListener('DOMContentLoaded', () => { P.ms = 45; P.w = 720; P.h = 1280; })" }); await camara(g); await esp(3500); ok("  un teléfono lento se queda en 640", await dato(g, () => MR.estado.tamano) === 640); await g.cx.close();
+}
+for (const demora of [500, 900]) { // con una IA lenta la caja no parpadea
+  const g = await nueva({ ini: `P.demora = ${demora}` }); await camara(g); await esp(3000); const v = await dato(g, async () => { let si = 0, n = 0; const t = performance.now(); while (performance.now() - t < 3000) { await new Promise(r => requestAnimationFrame(r)); n++; si += [...MR.pistas.values()].some(p => p.dibuja) && P.pinta() ? 1 : 0; } return Math.round(100 * si / n); });
+  ok(`IA que tarda ${demora} ms: la caja se queda puesta`, v === 100, v + " %"); await g.cx.close();
+}
+{ // la IA se abre otra vez: no se ve una imagen vieja
+  const g = await nueva(); await camara(g); await esp(800); const v = await dato(g, async () => { P.modo = "no"; await new Promise(r => setTimeout(r, 300)); const antes = MR.estado.tCuadro; P.ia.dice({ t: "abriendo", via: "webgpu" }); await new Promise(r => setTimeout(r, 1500)); P.modo = "bien"; P.ia.dice({ t: "lista", equipo: "gráfica", modelo: "rapido" }); P.ia.dice({ t: "libre", id: P.debe }); let peor = 0; const t = performance.now(); while (performance.now() - t < 1500) { await new Promise(r => requestAnimationFrame(r)); if (MR.estado.tCuadro) peor = Math.max(peor, performance.now() - MR.estado.tCuadro); } return { peor: Math.round(peor), sigue: MR.estado.tCuadro > antes }; });
+  ok("al abrirse otra vez la IA no regresa a una imagen vieja", v.sigue && v.peor < 500, JSON.stringify(v)); await g.cx.close();
 }
 { // APK: la marca vive en Android. localStorage puede quedarse atrasado si cierran la app desde recientes
   const pon = v => `window.MRAndroid = { quedoViva: () => ${v}, ponViva(v) { P.marcas = (P.marcas || []).concat(v); } }; localStorage.setItem("mr.viva", "${!v}"); localStorage.setItem("mr.gpu", "{}");`, L = [];

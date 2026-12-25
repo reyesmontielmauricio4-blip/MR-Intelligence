@@ -32,7 +32,7 @@ Si algo falla a la mitad, vuelve a abrir `instalar.cmd`: sigue con lo que falta.
 ## Qué cambió en la 1.9
 
 - **App propia para el celular.** Ya no depende de la PC: la IA corre en el teléfono.
-- **Cajas nuevas.** Más informativas y siempre por fuera de la persona. Con mucha gente se aligeran solas para que se vea la escena.
+- **Cajas nuevas.** Esquinas finas y nada más, para que se vea la escena aunque haya mucha gente. Son iguales en la PC, los videos y el celular.
 - **IA de lenguaje integrada.** Pregúntale a la app de PC qué ve la cámara o qué pasó hoy. No necesita internet ni instalar nada aparte.
 - **Seguidor en C++.** Da las mismas respuestas que el de Python y es 40 veces más rápido. El mismo código corre en el celular.
 - **Detector nuevo.** D-FINE-X, un transformer, reemplaza a YOLO en la PC. Se entrenó con fotos reales y ciudades 3D de dron, tráfico y multitudes. En equipos sin tarjeta NVIDIA compatible con TensorRT se usa el de la 1.8, que es más ligero.
