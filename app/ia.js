@@ -2,6 +2,7 @@
 // Detector: YOLO26 en la gráfica del teléfono (WebGPU) o en su procesador (WebAssembly). Seguidor: nucleo/seguidor.cpp.
 // Ninguna imagen sale del teléfono: este archivo no hace ninguna conexión salvo cargar los modelos de esta misma app.
 let ort, sesion, C, mem, S, P = {}, permitidas, previo = null, lienzo, cx, gris, gx, equipo = "", tamano = 640, ocupada = false, versionModelo = 0;
+let pedido = {}, fallas = 0, buenos = 0, rescates = 0;
 const CLASES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23];
 const GW = 192;
 
@@ -15,9 +16,10 @@ async function nucleo() {
 }
 
 async function abrir(modelo, forzar) {
-  const mia = ++versionModelo; const gpu = forzar !== "cpu" && !!(self.navigator.gpu && await navigator.gpu.requestAdapter().catch(() => null));
-  if (sesion) { const s = sesion; sesion = null; while (ocupada) await new Promise(r => setTimeout(r, 8)); await s.release().catch(() => { }); }      // primero termina el cuadro que va a medias
+  pedido = { modelo, forzar }; const mia = ++versionModelo; const gpu = forzar !== "cpu" && !!(self.navigator.gpu && await navigator.gpu.requestAdapter().catch(() => null));
+  if (sesion) { const s = sesion; sesion = null; while (ocupada) await new Promise(r => setTimeout(r, 8)); await Promise.race([s.release().catch(() => { }), new Promise(r => setTimeout(r, 2000))]); }      // primero termina el cuadro que va a medias
   for (const via of gpu ? ["webgpu", "wasm"] : ["wasm"]) {
+    if (mia !== versionModelo) return; postMessage({ t: "abriendo", via });
     try {
       ort = await import(via === "webgpu" ? "./ort/ort.webgpu.min.mjs" : "./ort/ort.wasm.min.mjs");
       ort.env.wasm.wasmPaths = new URL("./ort/", self.location.href).href; ort.env.wasm.proxy = false;
@@ -25,10 +27,17 @@ async function abrir(modelo, forzar) {
       const s = await ort.InferenceSession.create(`modelos/${modelo}.onnx`, { executionProviders: [via], graphOptimizationLevel: "all" });
       const x = new ort.Tensor("float32", new Float32Array(3 * 640 * 384), [1, 3, 640, 384]); const r = await s.run({ images: x }); await leer(r);        // calienta la gráfica
       if (mia !== versionModelo) { await s.release(); return; }
-      sesion = s; equipo = via === "webgpu" ? "gráfica" : `procesador, ${ort.env.wasm.numThreads} hilo${ort.env.wasm.numThreads > 1 ? "s" : ""}`; postMessage({ t: "lista", equipo, modelo }); return;
+      sesion = s; equipo = via === "webgpu" ? "gráfica" : `procesador, ${ort.env.wasm.numThreads} hilo${ort.env.wasm.numThreads > 1 ? "s" : ""}`; postMessage({ t: "lista", equipo, modelo, archivos: archivos(via, modelo) }); return;
     } catch (e) { postMessage({ t: "aviso", via, m: String(e && e.message || e) }); }
   }
-  postMessage({ t: "falla" });
+  if (mia === versionModelo) postMessage({ t: "falla" });
+}
+// lo que hace falta para abrir otra vez sin internet
+const archivos = (via, modelo) => { const n = "ort/ort-wasm-simd-threaded" + (via === "webgpu" ? ".asyncify" : ""); return [`ort/ort.${via}.min.mjs`, n + ".mjs", n + ".wasm", `modelos/${modelo}.onnx`].map(u => new URL(u, self.location.href).href); };
+// Fallaron 5 cuadros seguidos (por ejemplo, el teléfono reinició la gráfica): se abre otra vez igual, luego con el procesador, y si tampoco, se avisa.
+async function rescatar() {
+  fallas = buenos = 0; const n = rescates++; if (n < 2) return abrir(pedido.modelo, n ? "cpu" : pedido.forzar);
+  const s = sesion; sesion = null; s?.release().catch(() => { }); postMessage({ t: "falla" });
 }
 async function leer(r) { const s = r.output0 || Object.values(r)[0]; const d = s.data ?? await s.getData(); return [await d, s.dims]; }
 
@@ -73,11 +82,12 @@ async function cuadro(m) {
 
 onmessage = async ({ data: m }) => {
   if (m.t === "inicio") { try { await nucleo(); } catch (e) { return postMessage({ t: "falla", m: String(e) }); } await abrir(m.modelo, m.forzar); }
-  else if (m.t === "modelo") await abrir(m.modelo, m.forzar);
+  else if (m.t === "modelo") { fallas = buenos = rescates = 0; await abrir(m.modelo, m.forzar); }
   else if (m.t === "tamano") tamano = m.v;
   else if (m.t === "reiniciar") { C && C.mr_reiniciar(S); previo = null; }
   else if (m.t === "cuadro") {
     if (!sesion || ocupada) { m.bmp.close(); return postMessage({ t: "libre", id: m.id }); }
-    ocupada = true; try { await cuadro(m); } catch (e) { postMessage({ t: "aviso", via: "cuadro", m: String(e && e.message || e) }); postMessage({ t: "libre", id: m.id }); } ocupada = false;
+    ocupada = true; try { await cuadro(m); fallas = 0; if (++buenos > 300) rescates = 0; } catch (e) { fallas++; m.bmp.close(); postMessage({ t: "aviso", via: "cuadro", m: String(e && e.message || e) }); postMessage({ t: "libre", id: m.id }); } ocupada = false;
+    if (fallas >= 5) await rescatar();
   }
 };
