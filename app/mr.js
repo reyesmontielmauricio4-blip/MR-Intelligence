@@ -1,11 +1,11 @@
 // MR Intelligence para celular: cámara, dibujo y controles. La IA corre en ia.js y la marca de cada objeto está en reticula.js.
-import { reticula, nivelPara, atras } from "./reticula.js";
+import { reticula, atras } from "./reticula.js";
 const $ = s => document.querySelector(s), V = $("#video"), hud = $("#hud"), g = hud.getContext("2d"), iris = $("#iris canvas"), gi = iris.getContext("2d");
 const NOMBRE = { 0: "Persona", 1: "Bicicleta", 2: "Coche", 3: "Moto", 4: "Avión", 5: "Autobús", 6: "Tren", 7: "Camión", 8: "Barco", 14: "Ave", 15: "Gato", 16: "Perro", 17: "Caballo", 18: "Oveja", 19: "Vaca", 20: "Elefante", 21: "Oso", 22: "Cebra", 23: "Jirafa" };
 const fam = c => c === 0 ? "per" : c < 14 ? "veh" : "ani", COLOR = { per: "#5cc4ff", ani: "#5cc4ff", veh: "#ffc53d" };
 const guarda = (k, v) => { try { localStorage.setItem("mr." + k, JSON.stringify(v)); } catch { } }, lee = (k, d) => { try { return JSON.parse(localStorage.getItem("mr." + k)) ?? d; } catch { return d; } };
-const A = Object.assign({ modelo: "rapido", per: true, veh: true, ani: true, aviso: false, num: true, lejos: false }, lee("ajustes", {}));
-const url = new URLSearchParams(location.search), VERSION = "1.9.4";      // igual que V en sw.js; crear_apk.py la lee de aquí
+const A = Object.assign({ modelo: "rapido", per: true, veh: true, ani: true, aviso: false, numero: false, lejos: false }, lee("ajustes", {}));
+const url = new URLSearchParams(location.search), VERSION = "1.9.6";      // igual que V en sw.js; crear_apk.py la lee de aquí
 const ios = /iPhone|iPad/.test(navigator.userAgent) || navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1, puesta = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
 let registro = lee("registro", []), pistas = new Map(), ocupada = false, lista = false, cara = "environment", flujo = null, nCuadro = 0, enviados = new Map(), fijo = null, fps = 0, tPrev = 0, grab = null, sonido = null, dtMed = 60, enArchivo = false;
 
@@ -21,13 +21,17 @@ const ia = new Worker("ia.js", { type: "module" });
 // La gráfica puede quedarse sin memoria y el teléfono cierra la página de golpe. La marca "viva" está puesta solo mientras se usa la gráfica con la página
 // a la vista, y se quita al esconderla o salir. Si al abrir sigue puesta, hubo una caída: con una (dos si la gráfica ya había servido) se pasa al procesador.
 // En iPhone y iPad se usa el procesador hasta que alguien pruebe la gráfica desde Ajustes.
-const G = Object.assign({ e: "", caidas: 0, pedida: false, v: "" }, lee("gpu", {}));      // e: "" sin probar, "bien" o "no"
+const G = Object.assign({ e: "", caidas: 0, pedida: false, v: "", tam: 0, tope: 2, tTope: 0 }, lee("gpu", {}));      // e: "" sin probar, "bien" o "no" · tam: resolución en uso, tope: la más alta permitida (posiciones de TAM), tTope: desde cuándo
 let via = url.get("ia"), cuadrosBien = 0, grafica = false, viva = false;
 // En el APK la marca se guarda también en Android: ahí localStorage tarda unos segundos en llegar al disco, y cerrar la app desde recientes parecería una caída.
 const ponViva = v => { guarda("viva", viva = v); window.MRAndroid?.ponViva?.(v); }, quedoViva = window.MRAndroid?.quedoViva ? MRAndroid.quedoViva() : lee("viva", false);
-if (G.v !== VERSION) Object.assign(G, { v: VERSION, caidas: 0, e: G.e === "no" ? "" : G.e });      // versión nueva: la gráfica tiene otra oportunidad
+if (G.v !== VERSION) Object.assign(G, { v: VERSION, caidas: 0, tope: 2, e: G.e === "no" ? "" : G.e });      // versión nueva: la gráfica tiene otra oportunidad
+if (window.MRAndroid?.quedoTam) G.tam = MRAndroid.quedoTam();
+const porTam = quedoViva && G.tam > 0;                         // se cerró usando más resolución: en una semana no se sube hasta ahí, y no es culpa de la gráfica
+if (porTam) Object.assign(G, { tope: G.tam - 1, tTope: Date.now() }); else if (Date.now() - G.tTope > 6048e5) G.tope = 2;
+G.tam = 0; window.MRAndroid?.ponTam?.(0);
 if (!via) {
-  if (quedoViva && ++G.caidas >= (G.e === "bien" ? 2 : 1)) { G.e = "no"; G.pedida = false; A.modelo = "rapido"; guarda("ajustes", A); }
+  if (quedoViva && !porTam && ++G.caidas >= (G.e === "bien" ? 2 : 1)) { G.e = "no"; G.pedida = false; A.modelo = "rapido"; guarda("ajustes", A); }
   guarda("gpu", G); if (G.e === "no" || ios && !G.pedida) via = "cpu";
 }
 ponViva(false);
@@ -37,7 +41,7 @@ addEventListener("pagehide", () => ponViva(false)); addEventListener("pageshow",
 const TITULO = { rapido: "Rápido", preciso: "Preciso" }, marcaModelo = () => document.querySelector(`[name=modelo][value=${A.modelo}]`).checked = true;
 let bueno = "", rota = false, contesto = false, tPide = 0, callada = "", avisada = false, avisoModelo = "";      // bueno: último modelo que sí abrió · tPide: desde cuándo se espera una respuesta
 function pedirModelo() {
-  lista = contesto = false; tPide = 0; if (via !== "cpu") { G.e = ""; guarda("gpu", G); cuadrosBien = 0; }
+  ponTamano(0); lista = contesto = false; tPide = 0; if (via !== "cpu") { G.e = ""; guarda("gpu", G); cuadrosBien = 0; }
   ia.postMessage({ t: "modelo", modelo: A.modelo, forzar: via }); $("#equipo").textContent = "Cambiando de modelo…";
 }
 function pintaEquipo(equipo) {
@@ -47,7 +51,8 @@ function pintaEquipo(equipo) {
 }
 ia.postMessage({ t: "inicio", modelo: A.modelo, forzar: via });
 ia.onmessage = ({ data: m }) => {
-  if (m.t === "abriendo") { grafica = m.via === "webgpu"; marcaViva(); lista = contesto = rota = false; tPide = 0; }
+  if (m.t === "abriendo") { vaciaCola(); if (iTam) { topeHoy = iTam - 1; ponTamano(0); }      // se abrió otra vez porque fallaba con más resolución: hoy ya no se sube hasta ahí
+    grafica = m.via === "webgpu"; marcaViva(); lista = contesto = rota = false; tPide = 0; }
   else if (m.t === "lista") {
     grafica = m.equipo === "gráfica"; marcaViva(); lista = true; contesto = rota = false; tPide = 0; bueno = m.modelo; window.MR.ms = 0; window.MR.equipo = m.equipo; $("#estado").hidden = true; pintaEquipo(m.equipo);
     navigator.serviceWorker?.ready.then(r => r.active.postMessage({ guardar: m.archivos })).catch(() => { });      // que la IA quede guardada aunque se haya cargado antes que el modo sin internet
@@ -66,23 +71,34 @@ ia.onmessage = ({ data: m }) => {
 };
 // ¿La IA contesta? "" = sí. Mientras no se sabe cuánto tarda (primer cuadro, otro modelo, Lejos) se le da más tiempo.
 const faltaIA = ahora => rota || lista && tPide && ahora - tPide > (window.MR.ms ? Math.max(1500, 4 * window.MR.ms) : 15000) ? "IA detenida" : lista && contesto ? "" : "Preparando la IA…";
-let forma = 0, msDesde = 0; const sinMedir = () => { window.MR.ms = 0; msDesde = nCuadro; };      // lo que tardaban los cuadros de antes ya no sirve
+let forma = 0, msDesde = 0; const sinMedir = () => { window.MR.ms = 0; msDesde = nCuadro; tiempos.length = 0; };      // lo que tardaban los cuadros de antes ya no sirve
+// Resolución: con más píxeles la IA encuentra casi el doble de personas (de 25 % a 43 % en multitudes), pero tarda más. Se empieza en 640; si el teléfono
+// va sobrado se sube a 960 y 1280, y si se alenta (por ejemplo, al calentarse) se baja. Primero tienen que salir bien 40 cuadros con lo más ligero.
+const TAM = [640, 960, 1280], tiempos = []; let iTam = 0, tSubir = 0, topeHoy = 2;
+function ponTamano(i) { if (i === iTam) return; iTam = G.tam = i; guarda("gpu", G); window.MRAndroid?.ponTam?.(i); ia.postMessage({ t: "tamano", v: TAM[i] }); sinMedir(); }
+function ajustaTamano(ms) {
+  if (A.lejos || cuadrosBien < 40 || tiempos.push(ms) < 15) return;
+  const d = tiempos.slice(3).sort((a, b) => a - b)[6], ahora = performance.now(); tiempos.length = 0;      // la mitad de los cuadros tarda menos que esto; los 3 primeros no cuentan
+  if (d > 100 && iTam) { tSubir = ahora + 60000; ponTamano(iTam - 1); }
+  else if (iTam < Math.min(G.tope, topeHoy) && TAM[iTam + 1] <= 1.1 * Math.max(V.videoWidth, V.videoHeight) && ahora > tSubir && d * (TAM[iTam + 1] / TAM[iTam]) ** 2 < 70) ponTamano(iTam + 1);
+}
 const ponCuenta = tx => { if ($("#cuenta").textContent !== tx) $("#cuenta").textContent = tx; };
-window.MR = { avisos: [], pistas, get estado() { return { ocupada, lista, nCuadro, enviados: enviados.size, turno, callada, conCamara, grafica, graba: !!grab }; }, get fps() { return fps; }, ms: 0, A };
+window.MR = { avisos: [], pistas, get estado() { return { ocupada, lista, nCuadro, enviados: enviados.size, turno, callada, conCamara, grafica, graba: !!grab, tamano: TAM[iTam], atraso, tCuadro: pintada?.t }; }, get fps() { return fps; }, ms: 0, A };
 
 function recibir(m) {
-  const t = enviados.get(m.id) ?? performance.now(), ahora = performance.now(); enviados.delete(m.id); window.MR.ms = m.id > msDesde ? m.ms : 0; contesto = true; tPide = 0; avisada = false; sinNota("ia");
-  if (tPrev) { dtMed = Math.min(600, Math.max(16, t - tPrev)); fps = fps ? 0.9 * fps + 0.1 * 1000 / dtMed : 1000 / dtMed; } tPrev = t;
+  const t = enviados.get(m.id) ?? performance.now(), ahora = performance.now(); enviados.delete(m.id); window.MR.ms = m.id > msDesde ? m.ms : 0; if (window.MR.ms) ajustaTamano(m.ms); contesto = true; tPide = 0; avisada = false; sinNota("ia");
+  tarda += (tarda ? .1 : 1) * (ahora - t - tarda);
+  if (tPrev) { dtMed = Math.min(600, Math.max(16, t - tPrev)); fps = fps ? 0.9 * fps + 0.1 * 1000 / dtMed : 1000 / dtMed; } tPrev = t; const meta = Math.min(350, tarda * 1.15 + dtMed + 10); atraso += (atraso ? .1 : 1) * (meta - atraso);
   if (m.A) { const [a, b, c, d, e, f] = m.A, z = Math.sqrt(Math.abs(a * e - b * d)); for (const p of pistas.values()) { const { x, y } = p; p.x = a * x + b * y + c; p.y = d * x + e * y + f; p.w *= z; p.h *= z; } }
   const vistas = new Set();
   for (let i = 0; i < m.o.length; i += 10) {
-    const [x1, y1, x2, y2, id, s, c, , vx, vy] = m.o.subarray(i, i + 10), F = fam(c); if (!A[F]) continue; vistas.add(id);
+    const [x1, y1, x2, y2, id, s, c] = m.o.subarray(i, i + 10), F = fam(c); if (!A[F]) continue; vistas.add(id);
     let p = pistas.get(id); const x = (x1 + x2) / 2, y = (y1 + y2) / 2, w = x2 - x1, h = y2 - y1;
-    if (!p) pistas.set(id, p = { id, c, F, x, y, w, h, n: 0, s: 0, ini: Date.now(), dibuja: null, visto: false });
-    const e = Math.hypot(x - p.x, y - p.y) / Math.max(8, h), k = Math.min(1, 0.55 + 2 * e), kt = Math.min(0.8, 0.3 + e);                    // centro pegado, tamaño tranquilo
-    p.x += k * (x - p.x); p.y += k * (y - p.y); p.w += kt * (w - p.w); p.h += kt * (h - p.h); p.vx = vx; p.vy = vy; const z = 1000 / dtMed; p.rx = .85 * (p.rx || 0) + .15 * vx * z; p.ry = .85 * (p.ry || 0) + .15 * vy * z; p.t = t;      // rx, ry: rumbo en píxeles por segundo
+    if (!p) pistas.set(id, p = { id, c, F, x, y, w, h, n: 0, s: 0, ini: Date.now(), dibuja: null, visto: false, ruta: [] });
+    const e = Math.hypot(x - p.x, y - p.y) / Math.max(8, h), k = Math.min(1, 0.65 + 3 * e), kt = Math.min(1, 0.4 + 3 * e);                    // centro pegado, tamaño tranquilo
+    p.x += k * (x - p.x); p.y += k * (y - p.y); p.w += kt * (w - p.w); p.h += kt * (h - p.h); p.t = t; p.ruta.push([t, p.x, p.y, p.w, p.h]); if (p.ruta.length > 12) p.ruta.shift();
     p.s = Math.max(p.s * 0.97, s); p.n++; p.fin = Date.now(); p.c = c; p.oculta = false;
-    if (!p.visto && p.n >= (p.s > 0.6 ? 2 : 4) && p.s > (F === "per" ? 0.45 : 0.4)) { p.visto = true; llega(p); }
+    if (!p.visto && p.n >= (p.s > 0.6 ? 2 : 4) && p.s > 0.35) { p.visto = true; llega(p); }
   }
   for (const [id, p] of pistas) if (!vistas.has(id)) { p.oculta = ahora - p.t > 350; if (ahora - p.t > (p.visto ? 6000 : 1500)) { if (p.visto) sale(p); pistas.delete(id); if (fijo === id) fijo = null; } }      // tapado un momento: conserva su número
   const n = { per: 0, veh: 0, ani: 0 }; for (const p of pistas.values()) if (p.visto && !p.oculta) n[p.F]++;
@@ -122,7 +138,7 @@ setInterval(() => {
   if (ahora - tCam < 3000) { if (flujo && ahora - tPedida > 10000) reintentos = 0; return; }
   if (++reintentos <= 3) encender(); else if (reintentos === 4) { turnoCam++; if (grab) terminar(); parar(); esperando(false); ponCuenta("Cámara detenida"); nota(`La cámara se detuvo. Cierra otras apps que la usen y toca ${$("#inicio").hidden ? $("#b-voltear span").textContent : "Encender la cámara"}.`, 0, "camara"); }
 }, 1000);
-function parar() { flujo?.getTracks().forEach(t => t.stop()); flujo = null; V.pause(); if (V.src) { URL.revokeObjectURL(V.src); V.removeAttribute("src"); V.load(); } V.srcObject = null; g.clearRect(0, 0, hud.width, hud.height); }
+function parar() { flujo?.getTracks().forEach(t => t.stop()); flujo = null; V.pause(); if (V.src) { URL.revokeObjectURL(V.src); V.removeAttribute("src"); V.load(); } V.srcObject = null; vaciaCola(); g.clearRect(0, 0, hud.width, hud.height); }
 async function abrirVideo(src) { const yo = ++turnoCam; conCamara = false; esperando(false); ponCuenta("Buscando…"); if (grab) terminar(); parar(); enArchivo = true; V.src = src; V.loop = true; V.classList.remove("espejo"); try { await V.play(); if (yo === turnoCam) entrar(); } catch { if (yo === turnoCam) nota("Ese video no se pudo abrir. Prueba con uno en MP4."); } }
 // hasta iOS 18.3, la app agregada a inicio no puede mantener la pantalla encendida
 const vIos = (navigator.userAgent.match(/OS (\d+)_(\d+)/) || navigator.userAgent.match(/Version\/(\d+)\.(\d+)/) || []).slice(1).map(Number), seApaga = ios && puesta && (vIos.length ? vIos[0] < 18 || vIos[0] === 18 && vIos[1] < 4 : !("cookieStore" in window));
@@ -130,7 +146,7 @@ function entrar() {
   limpiar(); seguirVideo(); sinNota("camara"); $("#inicio").hidden = true; $("#arriba").hidden = $("#abajo").hidden = false; $("#b-voltear span").textContent = enArchivo ? "Cámara" : "Voltear"; despierto();
   if (seApaga && !lee("pantalla", 0)) { guarda("pantalla", 1); nota("En esta versión de iOS la pantalla se apaga sola: pon Bloqueo automático en Nunca o usa la app desde Safari.", 12000); }
 }
-function limpiar() { ia.postMessage({ t: "reiniciar" }); for (const p of pistas.values()) if (p.visto) sale(p); pistas.clear(); fijo = null; tPrev = 0; }
+function limpiar() { ia.postMessage({ t: "reiniciar" }); for (const p of pistas.values()) if (p.visto) sale(p); pistas.clear(); fijo = null; tPrev = tarda = atraso = 0; vaciaCola(); }
 let candado; const despierto = async () => { try { candado = await navigator.wakeLock?.request("screen"); } catch { } };
 document.addEventListener("visibilitychange", () => {
   marcaViva();
@@ -138,31 +154,52 @@ document.addEventListener("visibilitychange", () => {
     guarda("registro", registro); if (grab) terminar(); if (window.MRAndroid && flujo) parar();      // en el APK, Android quita la cámara sin avisar: se suelta y se vuelve a pedir al regresar
     if (grafica && G.caidas && cuadrosBien >= 40) { G.caidas = 0; guarda("gpu", G); }                    // se usó y se salió sin problema: las caídas de antes ya no cuentan
   } else {
-    tCam = performance.now(); if (tPide) tPide = tCam; cuentaNota();
+    tCam = performance.now(); if (tPide) tPide = tCam; cuentaNota(); vaciaCola();
     if (conCamara && !flujo) { reintentos = 0; if (!pidiendo) encender(); } else if (flujo || enArchivo) { V.play().catch(() => { }); despierto(); }
   }
 });
 
+// ---------- imagen y cajas al mismo tiempo ----------
+// La IA tarda un instante. Si las cajas se ponen sobre la imagen de ahora, van atrás de quien camina. Por eso se enseña la imagen de hace un momento
+// (más o menos 0.1 s), para la que ya se sabe dónde estaba cada quien: las cajas quedan pegadas, como en un video ya analizado.
+const cola = [], libres = []; let atraso = 0, tarda = 0, pintada = null, tCaptura = 0;      // cola: imágenes que esperan sus cajas, de vieja a nueva · tarda: lo que tarda la IA
+const medidas = () => { const z = Math.min(1, 1920 / Math.max(V.videoWidth, V.videoHeight)); return [V.videoWidth * z & ~1, V.videoHeight * z & ~1]; };      // un video 4K se ve y se graba en 1080p: 12 imágenes en 4K no caben en la memoria
+function captura(t) {
+  const [w, h] = medidas();
+  if (cola.length && (cola[0].c.width !== w || cola[0].c.height !== h)) libres.push(...cola.splice(0));      // se giró el teléfono
+  const q = cola.length >= 12 ? cola.shift() : libres.pop() || { c: document.createElement("canvas") };
+  q.g ??= q.c.getContext("2d", { alpha: false }); if (q.c.width !== w || q.c.height !== h) { q.c.width = w; q.c.height = h; }
+  q.g.drawImage(V, 0, 0, w, h); q.t = t; cola.push(q);
+}
+const vaciaCola = () => { libres.push(...cola.splice(0)); pintada = null; };      // sin imágenes en la cola se ve la cámara directa
+const imagenDe = t => { while (cola.length > 1 && cola[1].t <= t) libres.push(cola.shift()); return cola[0]; };
+// ¿Dónde estaba este objeto en el instante t? Entre dos medidas se reparte; después de la última se sigue un poco con la misma velocidad.
+function donde(p, t) {
+  const r = p.ruta; let i = r.length - 1; while (i >= 0 && r[i][0] > t) i--; if (i < 0) return null; const a = r[i], b = r[i + 1], v = r[i - 1];
+  if (b) { const z = (t - a[0]) / (b[0] - a[0]); return b[0] - a[0] > Math.max(600, 2.5 * dtMed) ? null : a.map((n, k) => n + z * (b[k] - n)); }
+  if (t - a[0] > 350 && p.oculta) return null; if (!v) return a;      // con una IA lenta la caja espera a la siguiente medida; solo se quita si la IA ya no lo vio
+  const z = Math.min(120, t - a[0]) / Math.max(16, a[0] - v[0]); return [t, a[1] + z * (a[1] - v[1]), a[2] + z * (a[2] - v[2]), a[3], a[4]];
+}
 async function mandar() {
-  if (ocupada || !lista || V.readyState < 2 || V.paused || !V.videoWidth) return; ocupada = true; tPide ||= performance.now(); if (forma !== (forma = V.videoWidth / V.videoHeight)) sinMedir();
-  try { const bmp = await createImageBitmap(V), id = ++nCuadro; enviados.set(id, performance.now()); ia.postMessage({ t: "cuadro", bmp, id, lejos: A.lejos }, [bmp]); } catch (e) { ocupada = false; window.MR.avisos.push({ via: "camara", m: String(e) }); }
+  if (!lista || V.readyState < 2 || V.paused || !V.videoWidth) return; const t = performance.now(); if (t - tCaptura < 25) return; tCaptura = t; if (contesto) captura(t);
+  if (ocupada) return; ocupada = true; tPide ||= t; if (forma !== (forma = V.videoWidth / V.videoHeight)) sinMedir();
+  try { const bmp = await createImageBitmap(V), id = ++nCuadro; enviados.set(id, t); ia.postMessage({ t: "cuadro", bmp, id, tc: t, lejos: A.lejos }, [bmp]); } catch (e) { ocupada = false; window.MR.avisos.push({ via: "camara", m: String(e) }); }
 }
 let turno = 0; function seguirVideo() { if (!V.requestVideoFrameCallback) return; const yo = ++turno, f = () => { if (yo !== turno) return; tCam = performance.now(); mandar(); V.requestVideoFrameCallback(f); }; V.requestVideoFrameCallback(f); }      // al cambiar de fuente el navegador olvida el aviso
 
 // ---------- dibujo ----------
 function vista(W, H, w, h) { const e = Math.max(W / w, H / h); return [e, (W - w * e) / 2, (H - h * e) / 2]; }
-let nivel = null;
-function cajas(c, e, dx, dy, W, k, espejo) {
+function cajas(c, e, dx, dy, W, k, espejo, t) {                  // t: el instante de la imagen que se está viendo
   const ahora = performance.now(), L = [];
-  for (const p of pistas.values()) if (p.visto && !p.oculta) {
-    const a = Math.min(2.5, Math.max(0, (ahora - p.t) / dtMed)), x = p.x + (p.vx || 0) * a, y = p.y + (p.vy || 0) * a, m = p.dibuja && ahora - p.dibuja.t < 200 ? p.dibuja : { x, y, w: p.w, h: p.h }, q = 0.5;
-    m.x += q * (x - m.x); m.y += q * (y - m.y); m.w += q * (p.w - m.w); m.h += q * (p.h - m.h); m.t = ahora; p.dibuja = m; p.nace ??= ahora;
-    let X = (m.x - m.w / 2) * e + dx; const Y = (m.y - m.h / 2) * e + dy, w = m.w * e, h = m.h * e; if (espejo) X = W - X - w;
+  for (const p of pistas.values()) {
+    const m = p.visto && donde(p, t); p.dibuja = m && { x: m[1], y: m[2], w: m[3], h: m[4] }; if (!m) continue; p.nace ??= ahora;
+    let X = (m[1] - m[3] / 2) * e + dx; const Y = (m[2] - m[4] / 2) * e + dy, w = m[3] * e, h = m[4] * e; if (espejo) X = W - X - w;
     L.push({ p, x1: X, y1: Y, x2: X + w, y2: Y + h });
   }
-  L.sort((a, b) => a.y2 - b.y2); nivel = nivelPara(L.length, nivel); const T = atras(L);
-  L.forEach(({ p, x1, y1, x2, y2 }, i) => reticula(c, x1, y1, x2 - x1, y2 - y1, k, { color: COLOR[p.F], num: A.num || fijo === p.id ? p.id : null, conf: p.s, dx: espejo ? -p.rx : p.rx, dy: p.ry, mueve: Math.hypot(p.rx || 0, p.ry || 0) > .22 * Math.min(p.w, p.h), fijo: fijo === p.id, edad: ahora - p.nace, nivel, atras: T[i] }));
+  L.sort((a, b) => a.y2 - b.y2); const T = atras(L);
+  L.forEach(({ p, x1, y1, x2, y2 }, i) => reticula(c, x1, y1, x2 - x1, y2 - y1, k, { color: COLOR[p.F], num: A.numero ? p.id : null, fijo: fijo === p.id, edad: ahora - p.nace, atras: T[i] }));
 }
+function foto(c, i, x, y, w, h, W, espejo) { c.save(); if (espejo) { c.translate(W, 0); c.scale(-1, 1); } c.drawImage(i, x, y, w, h); c.restore(); }
 function dibujarIris() {
   const n = 264, c = n / 2; gi.clearRect(0, 0, n, n); gi.lineWidth = 5; gi.strokeStyle = "#a9b4be"; gi.beginPath(); gi.arc(c, c, 92, 0, 7); gi.stroke();
   const v = callada ? [] : [...pistas.values()].filter(p => p.visto && !p.oculta).slice(0, 28), N = 28;                       // un punto por cada objeto que ve ahora mismo
@@ -171,12 +208,14 @@ function dibujarIris() {
 }
 function bucle() {
   requestAnimationFrame(bucle); if (!V.requestVideoFrameCallback) mandar(); if (!flujo && !enArchivo || !V.videoWidth) return;
-  const k = Math.min(3, devicePixelRatio || 1), W = Math.round(innerWidth * k), H = Math.round(innerHeight * k); if (hud.width !== W || hud.height !== H) { hud.width = W; hud.height = H; } g.clearRect(0, 0, W, H);
-  callada = faltaIA(performance.now()); if (callada) ponCuenta(callada); if (callada === "IA detenida" && !avisada) { avisada = true; nota(rota || "La IA dejó de contestar. Cierra la app y vuelve a abrirla.", 0, "ia"); }      // sin respuesta no se dibuja nada: una caja vieja engaña
-  const [e, dx, dy] = vista(W, H, V.videoWidth, V.videoHeight), es = V.classList.contains("espejo"); if (!callada) cajas(g, e, dx, dy, W, k, es); dibujarIris();
+  const k = Math.min(3, devicePixelRatio || 1), W = Math.round(innerWidth * k), H = Math.round(innerHeight * k); if (hud.width !== W || hud.height !== H) { hud.width = W; hud.height = H; pintada = null; }
+  const ahora = performance.now(); callada = faltaIA(ahora); if (callada) ponCuenta(callada); if (callada === "IA detenida" && !avisada) { avisada = true; nota(rota || "La IA dejó de contestar. Cierra la app y vuelve a abrirla.", 0, "ia"); }      // sin respuesta no se dibuja nada: una caja vieja engaña
+  const q = callada ? null : imagenDe(ahora - atraso), es = V.classList.contains("espejo"), w = V.videoWidth, h = V.videoHeight; if (q && q === pintada) return; pintada = q;      // esta imagen ya está en pantalla
+  if (q) { const [e, dx, dy] = vista(W, H, w, h); foto(g, q.c, dx, dy, w * e, h * e, W, es); cajas(g, e, dx, dy, W, k, es, q.t); } else g.clearRect(0, 0, W, H);      // sin IA se ve la cámara directa, sin cajas
+  dibujarIris();
   if (grab) {                                                  // si se gira el teléfono a media grabación, el video cabe completo con franjas negras
-    const L = grab.c, q = grab.g, z = Math.min(L.width / V.videoWidth, L.height / V.videoHeight), w = V.videoWidth * z, h = V.videoHeight * z, x = (L.width - w) / 2, y = (L.height - h) / 2;
-    q.fillStyle = "#000"; q.fillRect(0, 0, L.width, L.height); q.save(); if (es) { q.translate(L.width, 0); q.scale(-1, 1); } q.drawImage(V, x, y, w, h); q.restore(); if (!callada) cajas(q, z, x, y, L.width, Math.max(1, L.width / 900), es);
+    const L = grab.c, r = grab.g, z = Math.min(L.width / w, L.height / h), x = (L.width - w * z) / 2, y = (L.height - h * z) / 2;
+    r.fillStyle = "#000"; r.fillRect(0, 0, L.width, L.height); foto(r, q ? q.c : V, x, y, w * z, h * z, L.width, es); if (q) cajas(r, z, x, y, L.width, Math.max(1, L.width / 900), es, q.t);
   }
 }
 requestAnimationFrame(bucle);
@@ -184,7 +223,7 @@ requestAnimationFrame(bucle);
 // ---------- grabar ----------
 function grabar() {
   if (!V.videoWidth) return;                                    // sin imagen no hay qué grabar
-  const c = document.createElement("canvas"); c.width = V.videoWidth & ~1; c.height = V.videoHeight & ~1; if (!c.captureStream || !window.MediaRecorder) return nota("Este navegador no puede grabar video. Usa la grabación de pantalla del teléfono.");
+  const c = document.createElement("canvas"); [c.width, c.height] = medidas(); if (!c.captureStream || !window.MediaRecorder) return nota("Este navegador no puede grabar video. Usa la grabación de pantalla del teléfono.");
   const tipo = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find(t => MediaRecorder.isTypeSupported(t)), q = [], G = c.getContext("2d", { alpha: false }); G.drawImage(V, 0, 0, c.width, c.height);
   const r = new MediaRecorder(c.captureStream(30), { mimeType: tipo, videoBitsPerSecond: 8e6 }); r.ondataavailable = e => e.data.size && q.push(e.data);
   r.onstop = () => { const b = new Blob(q, { type: tipo.split(";")[0] }); guardar(new File([b], `MR ${new Date().toLocaleString("es-MX").replace(/[/:,]/g, "-")}.${b.type.includes("mp4") ? "mp4" : "webm"}`, { type: b.type })); };
@@ -216,13 +255,13 @@ $("#archivo").onchange = e => { eligiendo = false; const f = e.target.files[0]; 
 $("#iris").onclick = () => grab ? terminar() : grabar();
 $("#b-voltear").onclick = () => { if (flujo) cara = cara === "user" ? "environment" : "user"; if (grab) terminar(); reintentos = 0; encender(); };      // si la cámara se había detenido, abre la misma
 const pintaLejos = () => $("#b-lejos").setAttribute("aria-pressed", A.lejos); pintaLejos();
-$("#b-lejos").onclick = () => { A.lejos = !A.lejos; pintaLejos(); guarda("ajustes", A); sinMedir(); nota(A.lejos ? "Modo lejos: ve objetos más pequeños, pero va más lento." : "Modo lejos apagado.", 2600); };
-hud.onclick = e => { const k = Math.min(3, devicePixelRatio || 1), [z, dx, dy] = vista(hud.width, hud.height, V.videoWidth || 1, V.videoHeight || 1); let x = e.clientX * k; if (V.classList.contains("espejo")) x = hud.width - x; x = (x - dx) / z; const y = (e.clientY * k - dy) / z; const c = [...pistas.values()].filter(p => p.visto && !p.oculta && Math.abs(x - p.x) < p.w / 2 + 12 && Math.abs(y - p.y) < p.h / 2 + 12).sort((a, b) => a.w * a.h - b.w * b.h)[0]; fijo = c && fijo !== c.id ? c.id : null; };
+$("#b-lejos").onclick = () => { A.lejos = !A.lejos; pintaLejos(); guarda("ajustes", A); ponTamano(0); sinMedir(); nota(A.lejos ? "Modo lejos: ve objetos más pequeños, pero va más lento." : "Modo lejos apagado.", 2600); };
+hud.onclick = e => { const k = Math.min(3, devicePixelRatio || 1), [z, dx, dy] = vista(hud.width, hud.height, V.videoWidth || 1, V.videoHeight || 1); let x = e.clientX * k; if (V.classList.contains("espejo")) x = hud.width - x; x = (x - dx) / z; const y = (e.clientY * k - dy) / z; const c = [...pistas.values()].filter(({ dibuja: q }) => q && Math.abs(x - q.x) < q.w / 2 + 12 && Math.abs(y - q.y) < q.h / 2 + 12).sort((a, b) => a.w * a.h - b.w * b.h)[0]; fijo = c && fijo !== c.id ? c.id : null; };
 $("#b-ajustes").onclick = () => { for (const i of document.querySelectorAll("[data-a]")) i.checked = A[i.dataset.a]; marcaModelo(); $("#ajustes").showModal(); };
 $("#ajustes").onchange = e => { const i = e.target; if (i.name === "modelo") { A.modelo = i.value; avisoModelo = ""; pedirModelo(); } else A[i.dataset.a] = i.checked; guarda("ajustes", A); };
 $("#b-grafica").onclick = () => {                              // abre otra vez la app con la gráfica, o de regreso con el procesador
   if (grab || porGuardar.length) { $("#ajustes").close(); return nota("Primero guarda la grabación."); }
-  Object.assign(G, { e: "", caidas: 0, pedida: via === "cpu" }); guarda("gpu", G); location.reload();
+  Object.assign(G, { e: "", caidas: 0, tope: 2, pedida: via === "cpu" }); guarda("gpu", G); location.reload();
 };
 const dura = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
 $("#b-registro").onclick = () => {
