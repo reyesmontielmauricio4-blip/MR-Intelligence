@@ -37,6 +37,8 @@ h1 { font-size: clamp(2rem, 5.2vw, 3.7rem); line-height: 1.06; font-weight: 600;
 .acciones { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: center; margin-top: 24px }
 .boton { display: inline-block; padding: 14px 26px; border-radius: 30px; background: var(--claro); color: var(--grafito); font-weight: 600; text-decoration: none }
 .boton:hover { background: #fff }
+.lema { max-width: 62ch; margin: 8px 0 22px; color: var(--acero) }
+.globo { display: block; width: 100%; height: auto; border-radius: 14px; margin-bottom: 22px }
 main > section { padding: 64px var(--m) 0 }
 h2 { font-size: clamp(1.5rem, 3vw, 2.1rem); font-weight: 600; letter-spacing: -.01em; line-height: 1.15; margin-bottom: 22px }
 .equipos { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); border-top: 1px solid #a9b4be40 }
@@ -76,6 +78,12 @@ footer p { max-width: 76ch }
   </div>
 </div>
 <main>
+  <section id="mundo"><h2>MR Technologies: cámaras públicas de todo el mundo</h2>
+    <p class="lema">Un globo con 27,759 cámaras oficiales, desde carreteras de Alaska hasta el Polo Sur. Toca una y la IA cuenta las personas y los vehículos en tu propio teléfono.</p>
+    <a href="mundo/"><img class="globo" src="img/mundo.webp" width="1600" height="1000" loading="lazy" alt="Globo terráqueo gris con miles de cámaras marcadas y la lista de países"></a>
+    <div class="acciones"><a class="boton" href="mundo/">Abrir el globo</a></div>
+    <p class="chico">Solo cámaras que su dueño publica. Se cuenta, no se identifica a nadie ni se guardan imágenes. En iPhone, ábrelo en Safari y toca Compartir y luego Agregar a inicio; en Android, Chrome ofrece instalarlo.</p>
+  </section>
   <section id="descargar"><h2>Instálala en tu equipo</h2>
     <div class="equipos">
       <article id="iphone"><h3>iPhone y iPad</h3><ol><li>Abre esta página en Safari.</li><li>Toca «Abrir la app».</li><li>Toca Compartir y luego Agregar a inicio.</li></ol><a class="boton" href="app/">Abrir la app</a></article>

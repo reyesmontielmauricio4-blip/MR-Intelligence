@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es" data-ligera>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#26292d">
+<title>MR Technologies</title>
+<meta name="description" content="Cámaras públicas de todo el mundo en un globo, con la IA de MR contando personas y vehículos en tu propio teléfono.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/logo-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MR">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="lib/maplibre-gl.css">
+<link rel="stylesheet" href="mundo.css">
+</head>
+<body>
+<div id="halo" aria-hidden="true"></div>
+<div id="mapa"></div>
+<div id="sombra" aria-hidden="true"></div>
+
+<aside id="panel">
+  <header>
+    <img src="logo.svg" alt="">
+    <div><b>MR Technologies</b><span id="estado">Cargando…</span></div>
+    <button id="abrir" aria-expanded="false" aria-controls="cuerpo">Países y capas</button>
+  </header>
+  <div class="busca"><input id="busca" type="search" placeholder="Busca o pregunta algo" autocomplete="off" aria-label="Busca o pregunta algo"><ul id="hallados" hidden></ul></div>
+  <div id="respuesta" hidden aria-live="polite"></div>
+  <div id="cuerpo">
+    <section id="capas" aria-label="Capas">
+      <label><input type="checkbox" data-capa="cam" checked><i class="punto"></i>Cámaras públicas<b id="nCam"></b></label>
+      <label><input type="checkbox" data-capa="vue" checked><i class="avion"></i>Vuelos militares<b id="nVue"></b></label>
+      <label><input type="checkbox" data-capa="bar" checked><i class="barco"></i>Barcos<b id="nBar"></b></label>
+      <label><input type="checkbox" data-capa="noc" checked><i class="luna"></i>Noche y luces</label>
+    </section>
+    <h2>Países</h2>
+    <ul id="paises"></ul>
+    <button id="instala" class="liga" hidden>Instalar como app</button>
+    <button id="verFuentes" class="liga">Fuentes y licencias</button>
+  </div>
+</aside>
+
+<article id="ficha" hidden></article>
+<button id="casa" title="Ver todo el mundo" aria-label="Ver todo el mundo"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17"/></svg></button>
+<dialog id="fuentes"><h2>Fuentes y licencias</h2><p>Todas las cámaras las publica su dueño. Aquí se cuentan y se ven; no se guardan imágenes ni se reconocen caras o placas.</p><div id="tabla"></div><button class="cierra">Cerrar</button></dialog>
+<script type="module" src="mundo.js"></script>
+</body>
+</html>
