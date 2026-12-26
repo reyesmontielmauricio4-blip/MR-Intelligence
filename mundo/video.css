@@ -1,0 +1,76 @@
+/* Analizar un video. Usa las variables de mundo.css y la hoja y los botones de eco.css */
+.vid .cabeza{flex-direction:row;align-items:center;margin-bottom:20px}
+.vid .cabeza>div{flex:1}
+.vid:not([data-estado=vacio]) .sub:first-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vid .nota{margin-bottom:16px}
+.vid-b svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
+
+/* dónde se elige: las dos esquinas de la retícula, que se cierran cuando se trae un archivo encima */
+.vid-zona{position:relative;display:grid;place-content:center;justify-items:center;gap:12px;min-height:min(420px,52vh);padding:40px 26px;text-align:center;background:var(--hondo);border-radius:6px;transition:background .25s}
+.vid-zona::before,.vid-zona::after{content:"";position:absolute;width:52px;height:52px;border:solid rgba(255,255,255,.5);transition:transform .3s var(--curva),border-color .25s;pointer-events:none}
+.vid-zona::before{left:0;top:0;border-width:2px 0 0 2px}
+.vid-zona::after{right:0;bottom:0;border-width:0 2px 2px 0}
+.vid-zona p{color:var(--bajo)}
+.vid-zona .bot{min-height:50px;padding:0 28px;font-size:16px}
+.encima .vid-zona,.encima .vid-marco{background:rgba(255,255,255,.09)}
+.encima .vid-zona::before{transform:translate(16px,16px);border-color:#fff}
+.encima .vid-zona::after{transform:translate(-16px,-16px);border-color:#fff}
+.vid-arrastra{display:none}
+@media (hover:hover) and (pointer:fine){.vid-arrastra{display:block}}
+
+.vid-marco{position:relative;width:100%;max-height:max(240px,calc(100vh - 400px));max-height:max(240px,calc(100dvh - 400px));min-height:120px;background:#1a1c1f;border-radius:12px;overflow:hidden}
+.vid-marco video,.vid-marco canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.vid-ahora{position:absolute;left:12px;top:12px;max-width:calc(100% - 24px);padding:5px 12px;background:rgba(30,33,37,.82);border-radius:5px;font-size:16px;font-variant-numeric:tabular-nums}
+.vid-ahora:empty{display:none}
+.vid-mandos{display:flex;align-items:center;gap:6px;margin:0 -11px;padding:8px 0;font-variant-numeric:tabular-nums}
+.vid-b{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:44px;height:44px;border-radius:8px;flex:none}
+.vid-b:hover{background:rgba(255,255,255,.1)}
+.vid-b:disabled{opacity:.4;cursor:default}
+.vid-salta{padding:0 11px 0 9px}
+.vid-salta::after{content:attr(data-s);font-size:14px}
+.vid-tiempo{margin:0 6px;white-space:nowrap}
+.vid-va{flex:1;min-width:0;color:var(--bajo);font-size:14px;line-height:1.3}
+
+.vid-grafica{padding:12px 0 0}
+.vid-leyenda{display:flex;align-items:center;gap:20px;max-width:none!important;min-height:24px;font-size:14px;color:var(--bajo)}
+.vid-leyenda i{display:inline-block;width:16px;height:2px;border-radius:1px;margin-right:8px;vertical-align:middle}
+.vid-leyenda b{display:inline-block;min-width:2.4ch;margin-left:7px;font-weight:600;color:var(--texto);font-variant-numeric:tabular-nums}
+.vid-cuando{margin-left:auto;color:var(--texto);font-variant-numeric:tabular-nums}
+.vid-linea{height:150px;cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none;border-radius:6px}
+.vid-linea svg{display:block;width:100%;height:100%;overflow:visible}
+.vid-linea text{font-size:12.5px;fill:var(--bajo);font-variant-numeric:tabular-nums}
+.vid-linea line{stroke:rgba(255,255,255,.1);shape-rendering:crispEdges}
+.vid-linea .suelo{stroke:rgba(255,255,255,.18);stroke-width:2}
+.vid-linea .hecho{stroke:rgba(255,255,255,.62);stroke-width:2}
+.vid-linea .aqui{stroke:var(--claro);stroke-width:1.5}
+.vid-linea .lee line{stroke:rgba(255,255,255,.5)}
+.vid-linea path{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.vid-linea circle{stroke:#30343a;stroke-width:2}
+
+.vid-cuenta{padding-top:22px}
+.vid-dice{font-size:20px;font-weight:600;line-height:1.3;margin-bottom:14px;text-wrap:pretty;font-variant-numeric:tabular-nums}
+.vid-tabla{width:100%;max-width:520px;border-collapse:collapse;font-size:15px}
+.vid-tabla :is(td,th){padding:10px 0;border-bottom:1px solid var(--linea);text-align:left;font-weight:400}
+.vid-tabla th{padding-top:0;color:var(--bajo);font-size:14px}
+.vid-tabla :is(td,th):nth-child(n+2){padding-left:16px;text-align:right;font-variant-numeric:tabular-nums}
+.vid-tabla tr:last-child td{border-bottom:0}
+.vid-tabla i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:10px}
+.vid-cuenta .sub{font-size:14px;margin:12px 0 18px}
+
+/* en grande: el video llena la ventana y la gráfica queda abajo para moverse por él */
+#vista:has(.vid-mesa.grande){z-index:9}
+.vid-mesa.grande{position:fixed;inset:0;z-index:9;display:grid;grid-template-rows:minmax(0,1fr) auto auto;background:#1f2226;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.vid-mesa.grande .vid-marco{aspect-ratio:auto!important;max-height:none;height:100%;border-radius:0}
+.vid-mesa.grande .vid-mandos{margin:0;padding:6px 8px}
+.vid-mesa.grande .vid-grafica{padding:0 16px 10px}
+.vid-mesa.grande .vid-linea{height:96px}
+@media (max-height:520px){.vid-mesa.grande .vid-grafica{display:none}}
+@media (max-width:760px){
+  .vid-marco{width:calc(100% + 36px);margin:0 -18px;border-radius:0;max-height:max(240px,calc(100vh - 470px));max-height:max(240px,calc(100dvh - 470px))}
+  .grande .vid-marco{width:100%;margin:0}
+  .vid-mandos{flex-wrap:wrap}
+  .vid-mandos .vid-tiempo{flex:1}
+  .vid-va{order:9;flex:1 0 100%;padding:0 11px}
+  .vid-va:empty{display:none}
+  .vid-cuenta .fila .bot{flex:1 0 100%}
+}

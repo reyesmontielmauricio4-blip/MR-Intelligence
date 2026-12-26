@@ -1,0 +1,64 @@
+{
+"versiones": [
+  {"nombre": "La que sigue de la V2.0", "fecha": "enero de 2027", "estado": "planeada", "que": ["Cajas más ajustadas a las personas.", "Menos cambios de número entre mucha gente.", "Corregir lo que salga al probar con un dron y con teléfonos de verdad."]},
+  {"nombre": "V2.0", "fecha": "2026-12-25", "estado": "entrenando", "que": ["Parte de la V1.9.5 y suma fotos de cámaras públicas de tránsito.", "Busca ver mejor los coches lejanos, que hoy aparecen y desaparecen.", "Todavía no tiene resultados. Se instala solo si le gana a la V1.9.5."]},
+  {"nombre": "V1.9.5", "fecha": "2026-12-25", "estado": "en uso", "que": ["Detector nuevo en la PC: D-FINE-X, en lugar de YOLO.", "Se entrenó 6.6 horas con cerca de 150,000 fotos.", "La caja abarca el cuerpo completo aunque algo tape a la persona.", "Mejora con mucha gente, desde un dron, de noche y en fotos en general. En cámaras de tráfico queda igual.", "La caja se ajusta un poco menos que en la V1.8."]},
+  {"nombre": "V1.8", "fecha": "2026-12-24", "estado": "anterior", "que": ["Entrenada con 53,050 fotos.", "Desde un dron simulado pasó de encontrar 26 de cada 100 objetos a 60.", "Las cajas siguen el giro, el zoom y el temblor de la cámara.", "Es la que usan las PC sin tarjeta NVIDIA compatible."]},
+  {"nombre": "V1.7", "fecha": "2026-12-20", "estado": "anterior", "que": ["Corrigió fotos de entrenamiento donde había personas sin marcar.", "Mejoró con mucha gente y a lo lejos, pero empeoró en fotos en general."]},
+  {"nombre": "V1 a V1.6", "fecha": "18 y 19 de diciembre de 2026", "estado": "anterior", "que": ["El primer programa que detecta y sigue, y la primera app para el celular.", "La V1.6 no se instaló: casi no veía personas."]}
+],
+"que_ve": [
+  {"grupo": "Personas", "clases": ["personas"]},
+  {"grupo": "Animales", "clases": ["perros", "gatos", "aves", "caballos", "vacas", "ovejas", "osos"]},
+  {"grupo": "Vehículos", "clases": ["coches", "motos", "bicis", "camiones", "autobuses", "trenes", "aviones", "barcos"]}
+],
+"como_funciona": [
+  {"titulo": "Parte el video en fotos", "texto": "Un video son muchas fotos por segundo. MR las revisa una por una."},
+  {"titulo": "Busca en cada foto", "texto": "El detector es una red que aprendió viendo miles de fotos ya marcadas. Dice qué hay, dónde está y qué tan seguro está."},
+  {"titulo": "Los reconoce en la foto siguiente", "texto": "El seguidor compara cada foto con la anterior y le da a cada quien un número. Así sabe que es la misma persona, aunque no sabe quién es."},
+  {"titulo": "Aguanta cuando alguien se tapa", "texto": "Si alguien pasa detrás de un coche, MR calcula por dónde va y lo espera un momento. Si tarda mucho en salir, le da un número nuevo."},
+  {"titulo": "Dibuja las cajas", "texto": "Cada imagen se enseña con sus propias cajas: azul para personas y animales, amarillo para vehículos."},
+  {"titulo": "Hay dos tamaños de detector", "texto": "El programa de PC usa el grande, de unos 126 MB, en la tarjeta de video. Esta app, en el teléfono y en el navegador de la PC, usa uno mucho más chico, de 10 MB. Es más ligero y también ve menos."}
+],
+"medidas": [
+  {"escenario": "Calle con mucha gente", "medida": "De cada 100 veces que sale una persona, cuántas la marca", "antes": 66.3, "ahora": 71.9, "explica": "Más alto es mejor. Todavía se le escapa más de una cuarta parte, sobre todo gente muy tapada."},
+  {"escenario": "Calle con mucha gente", "medida": "De cada 100 cajas que pone, cuántas son personas de verdad", "antes": 83.2, "ahora": 86.2, "explica": "Más alto es mejor. Las demás son cajas de más o mal puestas."},
+  {"escenario": "Calle con mucha gente", "medida": "Calificación general del seguimiento", "antes": 52.5, "ahora": 60.0, "explica": "Junta lo que se le escapa, lo que marca de más y lo que confunde. 100 sería perfecto. Los técnicos la llaman MOTA."},
+  {"escenario": "Calle con mucha gente", "medida": "Qué tanto conserva el mismo número en cada persona", "antes": 63.3, "ahora": 68.2, "explica": "Con 100, cada quien tendría un solo número de principio a fin. Los técnicos la llaman IDF1."},
+  {"escenario": "Calle con mucha gente", "medida": "Cambios de número en todos los videos de prueba", "antes": 239, "ahora": 222, "explica": "Menos es mejor. Pasa cuando alguien se tapa y MR cree que es otra persona."},
+  {"escenario": "Calle con mucha gente", "medida": "Qué tan ajustada queda la caja", "antes": 79.9, "ahora": 76.6, "explica": "Aquí empeoró. 100 sería una caja exacta. Está en la lista de lo que sigue."},
+  {"escenario": "Desde un dron, vuelo simulado", "medida": "De cada 100 veces que sale un objeto, cuántas lo marca", "antes": 61.5, "ahora": 65.6, "explica": "Más alto es mejor. El vuelo se simuló sobre fotos reales; falta probar con un dron de verdad."},
+  {"escenario": "Desde un dron, vuelo simulado", "medida": "Cambios de número en los vuelos de prueba", "antes": 34, "ahora": 42, "explica": "Aquí empeoró. Menos es mejor."},
+  {"escenario": "Cámaras de tráfico", "medida": "Calificación general del seguimiento", "antes": 88.9, "ahora": 89.0, "explica": "Es un empate. Se mide sin motos ni bicis, porque esos videos no las traen marcadas."},
+  {"escenario": "Fotos de todo tipo", "medida": "Calificación al encontrar y encuadrar objetos", "antes": 52.3, "ahora": 56.8, "explica": "De 0 a 100, en 3,750 fotos que no usó para entrenar. Es una prueba muy exigente: también califica qué tan justa queda la caja."},
+  {"escenario": "De noche, fotos oscurecidas", "medida": "La misma calificación, con poca luz", "antes": 29.1, "ahora": 37.9, "explica": "Son 1,000 fotos oscurecidas por computadora, parecidas a unas con las que entrenó. En una noche real la mejora puede ser menor."},
+  {"escenario": "Fotos donde no hay nadie", "medida": "Personas inventadas en 1,734 fotos", "antes": 24, "ahora": 18, "explica": "Menos es mejor. Son las veces que vio a alguien que no estaba."}
+],
+"limites": [
+  "Las medidas de arriba son del programa de PC con el modelo grande. Esta app usa el detector chico, que ve menos: aquí encontrará menos gente que en esas pruebas.",
+  "Entre mucha gente se le escapa cerca de 28 de cada 100, sobre todo la muy tapada.",
+  "De noche encuentra bastante menos que de día.",
+  "Lo que mide menos de unos 14 puntos en la imagen casi no lo ve.",
+  "Si alguien se tapa un rato, puede regresar con otro número. Por eso el conteo puede salir un poco alto.",
+  "El dron y la noche se midieron con simulaciones. Falta video real.",
+  "La app no se ha medido en un iPhone ni en un Android de verdad.",
+  "Un ajuste de la V1.9.5 se eligió con los mismos videos de la prueba, así que en otros puede rendir un poco menos.",
+  "La meta era mejorar 25 % en todo y no se alcanzó. Solo la pasó la prueba de noche."
+],
+"privacidad": [
+  "El video que subes se analiza en tu propio aparato. No se manda a ningún lado.",
+  "Tus cámaras las abre tu PC, dentro de tu red. Nunca salen en el mapa público.",
+  "Las claves de tus cámaras se guardan cifradas en tu PC y la app no las vuelve a enseñar.",
+  "MR busca cámaras solo cuando tú lo pides y solo en tu red. Nunca prueba claves de fábrica.",
+  "Aquí no se reconocen caras. MR sabe que hay una persona, no quién es.",
+  "No sigue a una persona ni a un coche en particular de una cámara pública a otra.",
+  "De los drones solo recibe el video. No los pilotea.",
+  "El mapa del mundo sí usa internet: pide las fotos de las cámaras públicas a sus sitios oficiales."
+],
+"sigue": [
+  "Terminar de entrenar la V2.0 y medirla. Se instala solo si gana.",
+  "Probar con un video real de dron.",
+  "Medir la app en un iPhone y un Android de verdad.",
+  "En enero de 2027, empezar la versión que sigue."
+]
+}

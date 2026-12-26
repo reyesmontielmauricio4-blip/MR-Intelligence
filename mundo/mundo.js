@@ -1,6 +1,6 @@
 // MR Technologies, centro mundial: globo, cámaras públicas y vuelos militares. Los datos vienen de servidor.py
 import * as ml from './lib/maplibre-gl.mjs';
-import { reticula } from './reticula.js';
+import { IA, prendeIA, mira, reinicia, cajas, frase } from './motor.js';
 import { crea, esPregunta } from './pregunta.js';
 ml.setWorkerUrl('./lib/maplibre-gl-worker.mjs');
 // LIGERA: la misma página sin el servidor de la PC (GitHub Pages, iPhone, Android). Las fotos se piden directo a cada fuente y los vuelos no están: su servicio no deja abrirse desde otra página
@@ -68,11 +68,11 @@ function volumen() {
 new ResizeObserver(() => { mapa.resize(); G.pinta?.(); }).observe(document.body); mapa.on('move', volumen); mapa.on('render', volumen); mapa.on('resize', () => { mapa.setPadding(margen()); volumen(); }); volumen();
 
 // ---------- noche: se calcula con la posición real del sol y se le suman las luces de las ciudades
-let luces = null;
+let luces = null, tNoche = 0;
 function sol() { const h = Date.now(), dia = (h - Date.UTC(new Date().getUTCFullYear(), 0, 0)) / 864e5, g = 2 * Math.PI * (dia - 81) / 365.24, ec = 9.87 * Math.sin(2 * g) - 7.53 * Math.cos(g) - 1.5 * Math.sin(g), ut = (h % 864e5) / 36e5;
   return { dec: 23.44 * Math.PI / 180 * Math.sin(2 * Math.PI * (dia - 81) / 365.24), lon: -(ut - 12 + ec / 60) * 15 * Math.PI / 180 }; }
 function noche() {
-  if (!luces) return;
+  if (!luces) return; tNoche = Date.now();
   const { dec, lon } = sol(), N = 1024, g = lienzoNoche.getContext('2d'), im = g.createImageData(N, N), d = im.data, sd = Math.sin(dec), cd = Math.cos(dec), cH = new Float32Array(N);
   for (let x = 0; x < N; x++) cH[x] = Math.cos(((x + .5) / N * 2 - 1) * Math.PI - lon);
   for (let y = 0, k = 0; y < N; y++) {
@@ -94,7 +94,9 @@ function sube(e, n) {      // las cifras cuentan hasta su valor en vez de aparec
   const a = e._n || 0; e._n = n; cancelAnimationFrame(e._r); if (quieto || a === n) return e.textContent = num(n); const t0 = performance.now();
   const f = t => { const k = Math.min(1, (t - t0) / 800); e.textContent = num(Math.round(a + (n - a) * suave(k))); if (k < 1) e._r = requestAnimationFrame(f); }; e._r = requestAnimationFrame(f);
 }
-if (!quieto) setInterval(() => { if (!G.sel || document.hidden || !mapa.getLayer('pulso')) return; const k = performance.now() % 1800 / 1800; mapa.setPaintProperty('pulso', 'circle-radius', 13 + 24 * suave(k)); mapa.setPaintProperty('pulso', 'circle-stroke-opacity', .75 * (1 - k) ** 1.6); }, 40);
+// Todo lo que se repite pasa por aquí, para poder dormir el globo cuando se está en otra parte de la app
+let dormido = false; const relojes = []; const cada = (f, ms) => relojes.push({ f, ms, n: dormido ? 0 : setInterval(f, ms) });
+if (!quieto) cada(() => { if (!G.sel || document.hidden || !mapa.getLayer('pulso')) return; const k = performance.now() % 1800 / 1800; mapa.setPaintProperty('pulso', 'circle-radius', 13 + 24 * suave(k)); mapa.setPaintProperty('pulso', 'circle-stroke-opacity', .75 * (1 - k) ** 1.6); }, 40);
 const OPACA = { circle: ['circle-opacity', 'circle-stroke-opacity'], symbol: ['icon-opacity', 'text-opacity'], line: ['line-opacity'], fill: ['fill-opacity'], raster: ['raster-opacity'] }, eran = {};
 function prende(l, si) {   // las capas se desvanecen
   const t = OPACA[mapa.getLayer(l).type]; eran[l] ??= t.map(p => mapa.getPaintProperty(l, p)); clearTimeout(eran[l].t);
@@ -110,7 +112,7 @@ const foto = c => LIGERA ? c[8] : '/api/foto/' + c[0].split('/').map(encodeURICo
 const deCam = c => c[2] === G.pais || !G.pais;
 function pintaCam() { const f = G.cam.filter(c => c[6] !== 2 && deCam(c)).map(c => punto([c[4], c[3]], { id: c[0] })), d = { type: 'FeatureCollection', features: f }; mapa.getSource('cam').setData(d); mapa.getSource('grupos').setData(d); }
 async function camaras() {
-  if (LIGERA && G.cam.length) return; const r = LIGERA ? { etiqueta: 1 } : await pide('/api/resumen'); if (r.etiqueta === G.etq) return;
+  if (dormido || LIGERA && G.cam.length) return; const r = LIGERA ? { etiqueta: 1 } : await pide('/api/resumen'); if (r.etiqueta === G.etq) return;
   const d = LIGERA ? await (previa ??= pide('datos/camaras.json')).catch(e => { previa = null; throw e; }) : await pide('/api/camaras'); G.cam = d.camaras.map(c => [...c.slice(0, 3), +c[3], +c[4], ...c.slice(5)]); G.fuentes = d.fuentes; G.res = d.resumen; G.etq = r.etiqueta; pintaCam(); textos();
 }
 function textos() {
@@ -132,7 +134,7 @@ function pais(p) {
 
 // ---------- vuelos: el avión se desliza entre dos posiciones ya recibidas, no se adivina a dónde irá
 async function vuelos() {
-  if (LIGERA || document.hidden) return;
+  if (LIGERA || dormido || document.hidden) return;
   try {
     const d = await pide('/api/vuelos'), t = performance.now(), viejos = G.vue; G.vue = new Map();
     for (const v of d.vuelos) { if (v.lat == null) continue; const a = viejos.get(v.hex), p = a ? donde(a, t) : [v.lon, v.lat]; G.vue.set(v.hex, { ...v, de: Math.abs(p[0] - v.lon) > 90 ? [v.lon, v.lat] : p, t }); }
@@ -157,7 +159,7 @@ async function barcosDirecto() {      // lo mismo que hace barcos.py, en el tel�
   return { fuentes: tabla.fuentes, barcos: L };
 }
 async function barcos() {
-  if (document.hidden) return; try { const d = LIGERA ? await barcosDirecto() : await pide('/api/barcos'); G.bar = d.barcos; G.bFuentes = d.fuentes; pintaBar(); const b = G.sel?.bar && G.bar.find(x => x[0] === G.sel.bar); if (b) fichaBarco(b, true); } catch { $('#nBar').textContent = 'sin conexión'; }
+  if (dormido || document.hidden) return; try { const d = LIGERA ? await barcosDirecto() : await pide('/api/barcos'); G.bar = d.barcos; G.bFuentes = d.fuentes; pintaBar(); const b = G.sel?.bar && G.bar.find(x => x[0] === G.sel.bar); if (b) fichaBarco(b, true); } catch { $('#nBar').textContent = 'sin conexión'; }
 }
 function pintaBar() { const L = (G.bar || []).filter(b => !G.pais || b[2] === G.pais); sube($('#nBar'), L.length); mapa.getSource('bar').setData({ type: 'FeatureCollection', features: L.map(b => punto([b[4], b[3]], { id: b[0], n: b[1], r: b[6] || 0, m: +OFICIAL.includes(b[7]) })) }); }
 function fichaBarco(b, sigue) {
@@ -170,31 +172,18 @@ function avion(color) { const N = 64, c = nodo('canvas', { width: N, height: N }
   for (const [x, y] of [[0, -28], [4, -20], [4, -7], [27, 9], [27, 14], [4, 7], [3, 20], [10, 26], [10, 29], [0, 26]]) g.lineTo(x, y); for (const [x, y] of [[-10, 29], [-10, 26], [-3, 20], [-4, 7], [-27, 14], [-27, 9], [-4, -7], [-4, -20]]) g.lineTo(x, y);
   g.closePath(); g.lineWidth = 5; g.lineJoin = 'round'; g.strokeStyle = 'rgba(38,41,45,.9)'; g.stroke(); g.fillStyle = color; g.fill(); return g.getImageData(0, 0, N, N); }
 
-// ---------- software de MR: detector, seguidor y cajas, corriendo en este mismo aparato
-const CLASE = { 0: ['persona', 'personas'], 1: ['bici', 'bicis'], 2: ['coche', 'coches'], 3: ['moto', 'motos'], 4: ['avión', 'aviones'], 5: ['autobús', 'autobuses'], 6: ['tren', 'trenes'], 7: ['camión', 'camiones'], 8: ['barco', 'barcos'], 14: ['ave', 'aves'], 15: ['gato', 'gatos'], 16: ['perro', 'perros'], 17: ['caballo', 'caballos'], 18: ['oveja', 'ovejas'], 19: ['vaca', 'vacas'], 21: ['oso', 'osos'] };
-const IA = { w: null, lista: null, turno: 0, alLlegar: null, nace: new Map() };
-function prendeIA() {
-  return IA.lista ??= new Promise((si, no) => {
-    const w = IA.w = new Worker('../app/ia.js', { type: 'module' }); w.onerror = () => no(new Error('La IA no abrió en este navegador'));
-    w.onmessage = ({ data: m }) => { if (m.t === 'lista') { IA.equipo = m.equipo; si(); } else if (m.t === 'falla') no(new Error('La IA no abrió en este navegador')); else if (m.t === 'cajas' || m.t === 'libre') { if (m.id !== IA.turno) return; const f = IA.alLlegar; IA.alLlegar = null; f?.(m.t === 'cajas' ? m : null); } };
-    w.postMessage({ t: 'inicio', modelo: 'rapido', forzar: iOS || new URLSearchParams(location.search).has('cpu') ? 'cpu' : null });
-  }).catch(e => { IA.lista = null; IA.w?.terminate(); throw e; });
-}
-const mira = (bmp, foto) => new Promise(r => { IA.alLlegar?.(null); IA.alLlegar = r; if (foto) IA.w.postMessage({ t: 'reiniciar' }); IA.w.postMessage({ t: 'cuadro', bmp, id: ++IA.turno, lejos: foto && !iOS }, [bmp]); });
+// ---------- la IA encima de la cámara abierta (el software de MR está en motor.js)
 function dibuja(v, m, foto, cuadro) {
   G.pinta = cuadro ? null : () => v.isConnected && dibuja(v, m, foto);
   const l = v.querySelector('canvas') || v.insertBefore(nodo('canvas'), v.querySelector('.cuenta')), k = devicePixelRatio || 1, w = v.clientWidth, h = v.clientHeight, g = l.getContext('2d'); if (l.width !== w * k || l.height !== h * k) l.width = w * k, l.height = h * k;
-  g.clearRect(0, 0, l.width, l.height); const e = Math.min(w / m.W, h / m.H), ox = (w - m.W * e) / 2, oy = (h - m.H * e) / 2, n = {}; if (cuadro) g.drawImage(cuadro, ox * k, oy * k, m.W * e * k, m.H * e * k); const t = performance.now(), o = m.o;
-  for (let i = 0; i < o.length; i += 10) { const c = o[i + 6], id = o[i + 4]; if (!CLASE[c]) continue; n[c] = (n[c] || 0) + 1; if (!IA.nace.has(id)) IA.nace.set(id, t);
-    reticula(g, (ox + o[i] * e) * k, (oy + o[i + 1] * e) * k, (o[i + 2] - o[i]) * e * k, (o[i + 3] - o[i + 1]) * e * k, k, { color: c === 0 || c >= 14 ? AZUL : AMARILLO, num: null, edad: foto ? 999 : t - IA.nace.get(id) }); }
-  if (IA.nace.size > 900) IA.nace.clear();
-  v.querySelector('.cuenta').textContent = Object.entries(n).sort((a, b) => b[1] - a[1]).map(([c, x]) => `${x} ${CLASE[c][x === 1 ? 0 : 1]}`).join(', ') || 'Nadie a la vista';
+  g.clearRect(0, 0, l.width, l.height); const e = Math.min(w / m.W, h / m.H), x = (w - m.W * e) / 2, y = (h - m.H * e) / 2; if (cuadro) g.drawImage(cuadro, x * k, y * k, m.W * e * k, m.H * e * k);
+  v.querySelector('.cuenta').textContent = frase(cajas(g, m, { x, y, e, k, foto }));
 }
 async function analiza(v, id, blob) {
   const q = v.querySelector('.cuenta'); try { if (!IA.equipo) q.textContent = 'Abriendo la IA de MR…'; await prendeIA(); if (G.sel?.cam !== id || vivo) return; const yo = v._n = (v._n || 0) + 1, sigue = () => yo === v._n && v.isConnected && G.sel?.cam === id && !vivo; let m = null; for (let n = 0; !m && n < 40 && sigue(); n++) { m = await mira(await createImageBitmap(blob), true); if (!m) await new Promise(r => setTimeout(r, 250)); } if (m && sigue()) dibuja(v, m, true); } catch (e) { q.textContent = e.message; }
 }
 async function analizaVivo(v, id, w) {
-  await prendeIA().catch(e => v.querySelector('.cuenta').textContent = e.message); IA.w?.postMessage({ t: 'reiniciar' });
+  await prendeIA().catch(e => v.querySelector('.cuenta').textContent = e.message); reinicia();
   while (G.sel?.cam === id && w.isConnected) { if (w.readyState < 2 || w.paused || document.hidden) { await new Promise(r => setTimeout(r, 120)); continue; } // si la IA va rápida se enseña el mismo cuadro que midió, con sus cajas exactas; si va lenta, se deja correr el video y las cajas van encima
     const a = await createImageBitmap(w), copia = IA.ms < 130 ? await createImageBitmap(a) : null, m = await mira(a, false); if (m) IA.ms = .8 * (IA.ms || m.ms) + .2 * m.ms;
     if (m && w.isConnected) dibuja(v, m, false, copia); else await new Promise(r => setTimeout(r, 60)); copia?.close(); }
@@ -213,7 +202,7 @@ const cabeza = (t, s, cam) => nodo('header', {}, nodo('div', {}, nodo('h2', { te
 const liga = f => f.liga ? nodo('a', { href: f.liga, target: '_blank', rel: 'noopener', textContent: f.credito || f.nombre }) : f.credito || f.nombre;
 const VENTA = { si: 'Permite uso comercial', no: 'No permite uso comercial', 'sin confirmar': 'Uso comercial sin confirmar' };
 function fichaCam(id) {
-  const c = G.cam.find(x => x[0] === id); if (!c) return; clearInterval(refresco); vivo?.destroy(); vivo = null; G.sel = { cam: id }; gira = false;
+  const c = G.cam.find(x => x[0] === id); if (!c || dormido) return; clearInterval(refresco); vivo?.destroy(); vivo = null; G.sel = { cam: id }; gira = false;
   const f = G.fuentes[c[5]], v = nodo('div', { className: 'vista espera' }, nodo('p', { textContent: 'Pidiendo la imagen…' }), nodo('span', { className: 'cuenta' })), hora = nodo('span', { textContent: '…' });
   $('#ficha').replaceChildren(cabeza(c[1], G.nom[c[2]] || c[2], true), v, datos([['Imagen de', hora], ['Fuente', liga(f)], ['Licencia', `${f.licencia}. ${VENTA[f.comercial] || ''}`], ['Lugar', `${c[3].toFixed(4)}, ${c[4].toFixed(4)}`]])); $('#ficha').hidden = false; $('#ficha').scrollTop = 0;
   G.pinta = null; mapa.getSource('sel').setData(punto([c[4], c[3]], {})); mapa.flyTo({ center: [c[4], c[3]], zoom: Math.max(mapa.getZoom(), 9.5), padding: margen(), duration: 1600 });
@@ -239,7 +228,6 @@ function varias(L) {
   clearInterval(refresco); vivo?.destroy(); vivo = null; const C = L.map(i => G.cam.find(k => k[0] === i)); G.sel = {};
   $('#ficha').replaceChildren(cabeza(`${C.length} cámaras en este punto`, G.nom[C[0][2]] || C[0][2]), nodo('ul', { className: 'lista' }, ...C.map(k => nodo('li', {}, nodo('button', { textContent: k[1], onclick: () => fichaCam(k[0]) }))))); $('#ficha').hidden = false; $('#ficha').scrollTop = 0; mapa.getSource('sel').setData(punto([C[0][4], C[0][3]], {})); mapa.easeTo({ padding: margen(), duration: 400 });
 }
-const AZUL = '#5cc4ff', AMARILLO = '#ffc53d';      // los de movil/app/mr.js
 const PIES = .3048, KM = 1.852;
 // Un avión militar o un barco publican su posición: se les puede seguir, y las cámaras de al lado cambian solas conforme avanzan
 function deCerca(la, lo, tope) {
@@ -291,7 +279,12 @@ $('#verFuentes').onclick = () => {
 $('.cierra').onclick = () => $('#fuentes').close();
 
 // ---------- arranque
-let antes = 0, paso = () => 0, gira = false; if (!quieto) mapa.once('style.load', () => setTimeout(() => { if (G.sel || G.pais) return; mapa.easeTo({ ...CASA, duration: 3200, easing: suave }); setTimeout(() => gira = !G.sel && !G.pais && !tocado && (requestAnimationFrame(paso), true), 3400); }, 350)); let tocado = false; for (const e of ['mousedown', 'touchstart', 'wheel']) mapa.on(e, () => { gira = false; tocado = true; });
+let antes = 0, paso = () => 0, gira = false, tocado = false, llego = quieto, seguia = false, tEntra = 0;
+function entrada() {      // el globo llega girando a su lugar; si se durmió a la mitad, la repite al volver
+  if (llego || dormido || G.sel || G.pais || tocado) return; mapa.easeTo({ ...CASA, duration: 3200, easing: suave });
+  clearTimeout(tEntra); tEntra = setTimeout(() => { llego = true; gira = !G.sel && !G.pais && !tocado && (requestAnimationFrame(paso), true); }, 3400);
+}
+mapa.once('style.load', () => setTimeout(entrada, 350)); for (const e of ['mousedown', 'touchstart', 'wheel']) mapa.on(e, () => { gira = false; tocado = true; });
 mapa.once('style.load', () => {      // sin esperar a que bajen las imágenes: en un internet lento los datos salen primero
   mapa.addImage('avion', avion('#fff')); mapa.addImage('barco', barco());
   fetch('./geo/paises.json').then(r => r.json()).then(d => {
@@ -299,8 +292,8 @@ mapa.once('style.load', () => {      // sin esperar a que bajen las imágenes: e
     for (const f of d.features) { const p = f.properties; const A = (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates).map(x => x[0]).sort((a, b) => b.length - a.length)[0]; if ((G.forma[p.iso]?.length || 0) < A.length) { G.nom[p.iso] = p.n; G.forma[p.iso] = A; } } textos();
   });
   const i = nodo('img', { src: './geo/noche.jpg' }); i.decode().then(() => { const c = nodo('canvas', { width: 2048, height: 1024 }), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(i, 0, 0, 2048, 1024); luces = g.getImageData(0, 0, 2048, 1024); noche(); });
-  camaras().catch(() => $('#estado').textContent = 'No se pudieron cargar las cámaras'); vuelos(); barcos(); setTimeout(barcos, 15000); setInterval(barcos, 60000);
-  setInterval(() => camaras().catch(() => 0), 60000); setInterval(vuelos, 10000); setInterval(noche, 300000); setInterval(() => document.hidden || pintaVue(), 250);
+  camaras().catch(() => $('#estado').textContent = 'No se pudieron cargar las cámaras'); vuelos(); barcos(); setTimeout(barcos, 15000); cada(barcos, 60000);
+  cada(() => camaras().catch(() => 0), 60000); cada(vuelos, 10000); cada(noche, 300000); cada(() => document.hidden || pintaVue(), 250);
   antes = 0; paso = t => { if (!gira) return; if (antes && !document.hidden && !mapa.isMoving()) { const c = mapa.getCenter(); mapa.jumpTo({ center: [c.lng + Math.min(60, t - antes) * .0022, c.lat] }); } antes = t; requestAnimationFrame(paso); };
 });
 if (LIGERA) {
@@ -309,4 +302,11 @@ if (LIGERA) {
   b.onclick = async () => { if (pide1) { pide1.prompt(); await pide1.userChoice; b.hidden = true; } else b.textContent = 'En Safari toca Compartir y luego "Agregar a inicio"'; };
 }
 mapa.on('error', e => console.warn(e.error?.message || e));
-window.MR = { mapa, G };
+// Dormir el globo cuando no se ve: sin relojes, sin giro, sin peticiones y con la ficha cerrada (eso apaga su video y suelta la IA). Al volver sigue donde iba.
+function pausa(si) {
+  if (si === dormido) return; dormido = si;
+  if (si) { seguia = gira; gira = false; clearTimeout(tEntra); if (!$('#ficha').hidden) cierra(); $('#fuentes').open && $('#fuentes').close(); cierraLista(); mapa.stop(); for (const r of relojes) clearInterval(r.n); return; }
+  for (const r of relojes) r.n = setInterval(r.f, r.ms); mapa.resize(); if (!mapa.getSource('vue')) return;      // todavía no carga: 'style.load' pide los datos
+  camaras().catch(() => 0); vuelos(); barcos(); if (Date.now() - tNoche > 3e5) noche(); if (!llego) entrada(); else if (seguia) { gira = true; antes = 0; requestAnimationFrame(paso); }
+}
+window.MR = { mapa, G, pausa };

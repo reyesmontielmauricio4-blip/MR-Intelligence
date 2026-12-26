@@ -14,8 +14,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="lib/maplibre-gl.css">
 <link rel="stylesheet" href="mundo.css">
+<link rel="stylesheet" href="eco.css">
 </head>
-<body>
+<body data-vista="inicio">
 <div id="halo" aria-hidden="true"></div>
 <div id="mapa"></div>
 <div id="sombra" aria-hidden="true"></div>
@@ -45,6 +46,40 @@
 <article id="ficha" hidden></article>
 <button id="casa" title="Ver todo el mundo" aria-label="Ver todo el mundo"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17"/></svg></button>
 <dialog id="fuentes"><h2>Fuentes y licencias</h2><p>Todas las cámaras las publica su dueño. Aquí se cuentan y se ven; no se guardan imágenes ni se reconocen caras o placas.</p><div id="tabla"></div><button class="cierra">Cerrar</button></dialog>
+
+<main id="vista" tabindex="-1"></main>
+
+<section id="inicio" aria-label="Inicio">
+  <div class="saludo">
+    <p class="marca"><img src="logo.svg" alt=""><b>MR Technologies</b></p>
+    <h1>Una IA que encuentra, sigue y cuenta personas y vehículos en video.</h1>
+    <a class="mayor" href="#mundo"><span><b>Ver el mundo</b>Cámaras públicas en vivo, vuelos y barcos sobre un globo.</span><small data-dato="mundo"></small></a>
+  </div>
+  <nav class="demas" aria-label="Secciones">
+    <a href="#video"><svg viewBox="0 0 24 24"><use href="#i-video"/></svg><b>Analizar un video</b><span>Sube uno y la IA marca y cuenta lo que pasa en él.</span><small data-dato="video"></small></a>
+    <a href="#camaras"><svg viewBox="0 0 24 24"><use href="#i-camaras"/></svg><b>Mis cámaras</b><span>Conecta las de tu casa o negocio y míralas con la IA.</span><small data-dato="camaras"></small></a>
+    <a href="#drones"><svg viewBox="0 0 24 24"><use href="#i-drones"/></svg><b>Drones</b><span>Recibe el video de tu dron mientras vuela.</span><small data-dato="drones"></small></a>
+    <a href="#modelo"><svg viewBox="0 0 24 24"><use href="#i-modelo"/></svg><b>El modelo</b><span>Qué ve, qué tan bien y en qué se equivoca.</span><small data-dato="modelo"></small></a>
+  </nav>
+</section>
+
+<nav id="barra" aria-label="Secciones">
+  <a class="logo" href="#inicio" aria-label="Inicio" title="Inicio"><img src="logo.svg" alt=""></a>
+  <a href="#mundo"><svg viewBox="0 0 24 24"><use href="#i-mundo"/></svg><span>Mundo</span></a>
+  <a href="#video"><svg viewBox="0 0 24 24"><use href="#i-video"/></svg><span><i>Analizar</i> video</span></a>
+  <a href="#camaras"><svg viewBox="0 0 24 24"><use href="#i-camaras"/></svg><span><i>Mis</i> cámaras</span></a>
+  <a href="#drones"><svg viewBox="0 0 24 24"><use href="#i-drones"/></svg><span>Drones</span></a>
+  <a href="#modelo"><svg viewBox="0 0 24 24"><use href="#i-modelo"/></svg><span><i>El</i> modelo</span></a>
+</nav>
+
+<svg hidden>
+  <symbol id="i-mundo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><path d="M2.8 8.5V4h6M21.2 15.5V20h-6M8.8 7.3v9.4l8-4.7z"/></symbol>
+  <symbol id="i-camaras" viewBox="0 0 24 24"><path d="M2.8 5h13.7v7.5H2.8zM16.5 7h4.7v3.5h-4.7M8.5 12.5V17H3M3 14v6"/></symbol>
+  <symbol id="i-drones" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.8"/><circle cx="18" cy="6" r="2.8"/><circle cx="6" cy="18" r="2.8"/><circle cx="18" cy="18" r="2.8"/><path d="M8 8l2.3 2.3M16 8l-2.3 2.3M8 16l2.3-2.3M16 16l-2.3-2.3M10 10h4v4h-4z"/></symbol>
+  <symbol id="i-modelo" viewBox="0 0 24 24"><path d="M6.3 6.6l3.9 3.5M6.3 17.4l3.9-3.5M15 12h2.5"/><circle cx="4.5" cy="5" r="2.3"/><circle cx="4.5" cy="19" r="2.3"/><circle cx="12" cy="12" r="3"/><circle cx="19.8" cy="12" r="2.3"/></symbol>
+</svg>
+<script type="module" src="eco.js"></script>
 <script type="module" src="mundo.js"></script>
 </body>
 </html>

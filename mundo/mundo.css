@@ -168,3 +168,16 @@ body.grande #panel{transform:translateX(-110%);opacity:0;transition:transform .4
 #hallados .pide span{font-weight:500}
 @media (max-height:520px){#cuerpo{overflow:auto}#cuerpo>*{flex:none}#paises{overflow:visible}}
 @media (min-width:761px){#panel{left:max(16px,env(safe-area-inset-left))}#ficha{right:max(16px,env(safe-area-inset-right))}}
+
+/* ---------- lugar para la barra de secciones (eco.css): todo el globo se recorre junto con su panel */
+:root{--barra:calc(88px + env(safe-area-inset-left));--pie:0px}
+#mapa,#halo,#sombra{left:var(--barra)}
+#mapa{bottom:var(--pie)}
+@media (min-width:761px){#panel{left:calc(var(--barra) + 16px)}#ficha{width:min(420px,calc(100vw - 344px - var(--barra)))}body.grande #ficha{left:calc(var(--barra) + 16px);width:auto}}
+@media (max-width:760px){
+  :root{--barra:0px;--pie:calc(58px + env(safe-area-inset-bottom))}
+  #panel,#ficha{bottom:var(--pie);padding-bottom:0}
+  #panel{max-height:calc(76vh - 58px)}
+  #ficha{max-height:calc(82vh - 58px)}
+  body.grande #ficha{bottom:0;max-height:none;padding-bottom:env(safe-area-inset-bottom)}
+}
